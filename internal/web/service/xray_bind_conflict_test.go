@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -257,5 +259,50 @@ func TestBindConflicts_GeneratedConfig(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestEmbeddedRelaySeparatesHostOwnershipFromConfigBindConflicts(t *testing.T) {
+	const id = 393
+	port := amneziawgnet.PreferredSOCKSPort(id)
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	awg := amneziawgInbound(id, "awg", []model.Client{{Email: "peer", Enable: true, PublicKey: "pub", AllowedIPs: []string{"10.8.1.2/32"}}})
+	render := func(listen, network string) *xray.Config {
+		t.Helper()
+		cfg := configFromInbounds(t, fmt.Sprintf(`{"tag":"public","listen":%q,"port":%d,"protocol":"vless","streamSettings":{"network":%q}}`, listen, port, network))
+		if err := injectAmneziawgnetSocks(cfg, []*model.Inbound{awg}, false); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	t.Cleanup(func() { amneziawgnet.RetainSOCKSPorts(nil) })
+	foreign, err := net.ListenUDP("udp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = foreign.Close() })
+	overlap := render("0.0.0.0", "tcp")
+	if len(bindConflicts(overlap, nil)) != 1 || overlap.InboundConfigs[1].Port != port {
+		t.Fatalf("lost the explicit bind pair on port %d", port)
+	}
+	if err := claimEmbeddedRelayPorts(overlap); err == nil {
+		t.Fatal("cold start accepted an explicit relay port held by another panel")
+	}
+	_ = foreign.Close()
+	if err := claimEmbeddedRelayPorts(overlap); err != nil {
+		t.Fatal(err)
+	}
+	if conflict := bindConflicts(render("0.0.0.0", "tcp"), overlap); len(conflict) != 0 {
+		t.Fatalf("running bind pair should stay usable: %v", conflict)
+	}
+	amneziawgnet.RetainSOCKSPorts(nil)
+	disjoint := render("127.0.0.2", "tcp")
+	if disjoint.InboundConfigs[1].Port != port || len(bindConflicts(disjoint, nil)) != 0 {
+		t.Fatal("distinct listen addresses should keep their port")
+	}
+	amneziawgnet.RetainSOCKSPorts(nil)
+	udpOnly := render("0.0.0.0", "kcp")
+	if udpOnly.InboundConfigs[1].Port == port || len(bindConflicts(udpOnly, nil)) != 0 {
+		t.Fatal("a public UDP listener should coexist with a separately reserved relay")
 	}
 }

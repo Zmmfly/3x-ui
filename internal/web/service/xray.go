@@ -476,7 +476,7 @@ func (s *XrayService) buildXrayConfig(preview bool) (*xray.Config, error) {
 		return nil, err
 	}
 	tuicInstances := configuredTuicInstances(inbounds)
-	if err := injectTuicRelayWithPorts(xrayConfig, tuicInstances, localRelayOccupiedPorts(inbounds), preview); err != nil {
+	if err := injectTuicRelayWithPorts(xrayConfig, tuicInstances, localRelayOccupiedPorts(inbounds, false), preview); err != nil {
 		return nil, err
 	}
 
@@ -886,8 +886,16 @@ const amneziawgEgressSniffingSettings = `{"enabled":true,"destOverride":["http",
 // exact tag -- reusing it isn't a style choice.
 func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound, preview bool) error {
 	blocked := kernelClaimedPorts(cfg, inbounds)
-	embeddedUsed := localRelayOccupiedPorts(inbounds)
-	maps.Copy(embeddedUsed, blocked)
+	embeddedUsed := localRelayOccupiedPorts(inbounds, true)
+	generatedTCP := make(map[int]bool)
+	for i := range cfg.InboundConfigs {
+		ib := &cfg.InboundConfigs[i]
+		if ib.Port <= amneziawgnet.SOCKSBasePort || !configListenOverlapsLoopback(ib) {
+			continue
+		}
+		embeddedUsed[ib.Port] = true
+		generatedTCP[ib.Port] = generatedTCP[ib.Port] || configTransports(ib)&transportTCP != 0
+	}
 	// Reserve even disabled local rows' preferred slots for future enables.
 	// An active alternate takes precedence when a new row prefers its slot.
 	owners := make(map[int]int)
@@ -902,7 +910,7 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound, previe
 		}
 	}
 	for slot := range owners {
-		if embeddedUsed[slot] {
+		if embeddedUsed[slot] && !generatedTCP[slot] {
 			delete(owners, slot)
 		}
 		embeddedUsed[slot] = true
@@ -953,10 +961,17 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound, previe
 			pass = amneziawgnet.KernelSocksPassword(inbound.Id)
 		} else {
 			current := amneziawgnet.SOCKSPortForInbound(inbound.Id)
-			if owners[current] == inbound.Id {
-				delete(embeddedUsed, current)
+			if owners[current] == inbound.Id && generatedTCP[current] {
+				// Emit the actual duplicate socket so bindConflicts can name both
+				// inbounds and grandfather a pair the running core already serves.
+				// A speculative candidate must not lease this occupied port.
+				port = current
+			} else {
+				if owners[current] == inbound.Id {
+					delete(embeddedUsed, current)
+				}
+				port, err = amneziawgnet.SelectSOCKSPort(inbound.Id, embeddedUsed, preview)
 			}
-			port, err = amneziawgnet.SelectSOCKSPort(inbound.Id, embeddedUsed, preview)
 			embeddedUsed[current] = true
 			if err != nil {
 				return fmt.Errorf("embedded AmneziaWG inbound %d: %w", inbound.Id, err)
@@ -1003,13 +1018,15 @@ func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
 
 // Sidecar public listeners and forwarded ports do not appear as ordinary Xray
 // inbounds. Keep those configured endpoints available during a cold start.
-func localRelayOccupiedPorts(inbounds []*model.Inbound) map[int]bool {
+func localRelayOccupiedPorts(inbounds []*model.Inbound, loopbackOnly bool) map[int]bool {
 	used := make(map[int]bool)
 	for _, inbound := range inbounds {
 		if !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		used[inbound.Port] = true
+		if !loopbackOnly || listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
+			used[inbound.Port] = true
+		}
 		if inbound.MtprotoClientEgressPort != nil {
 			used[*inbound.MtprotoClientEgressPort] = true
 		}
@@ -1047,6 +1064,20 @@ func retainRunningSidecarRelayPorts() {
 	}
 	tuic.RetainSOCKSPorts(activeTuic)
 	amneziawgnet.RetainSOCKSPorts(activeAmnezia)
+}
+
+// Xray can share a historically overlapping bind pair in one panel. Claim
+// each projected relay port exactly before starting or hot-applying handlers,
+// so SO_REUSEPORT cannot send its accounts into a different panel's core.
+func claimEmbeddedRelayPorts(cfg *xray.Config) error {
+	for _, ib := range cfg.InboundConfigs {
+		if ib.AmneziaRelayID > 0 {
+			if err := amneziawgnet.ReserveExactSOCKSPort(ib.AmneziaRelayID, ib.Port); err != nil {
+				return fmt.Errorf("cannot start embedded relay %q on port %d: %w", ib.Tag, ib.Port, err)
+			}
+		}
+	}
+	return nil
 }
 
 func injectTuicRelayWithPorts(cfg *xray.Config, instances []tuic.Instance, used map[int]bool, preview bool) error {
@@ -1817,6 +1848,10 @@ func (s *XrayService) RestartXray(isForce bool) (result error) {
 			xrayState.holdBack(refused)
 			return fmt.Errorf("xray %s", refused)
 		}
+		if err := claimEmbeddedRelayPorts(xrayConfig); err != nil {
+			xrayState.holdBack(fmt.Sprintf("config refused: %v", err))
+			return err
+		}
 		if !isForce && !configUnchanged {
 			applied, err := s.tryHotApply(process, xrayConfig)
 			if err != nil {
@@ -1830,12 +1865,16 @@ func (s *XrayService) RestartXray(isForce bool) (result error) {
 		invalidateTuicRelayReadiness(process.GetConfig())
 		invalidateTuicRelayReadiness(xrayConfig)
 		_ = process.Stop()
-	} else if conflicts := bindConflicts(xrayConfig, nil); len(conflicts) > 0 {
-		// Nothing is running to protect and the core is the authority on what it
-		// can bind: start it and let its own error name the port it lost.
-		logger.Warning("xray config may not start:", conflicts[0].String())
+	} else {
+		if conflicts := bindConflicts(xrayConfig, nil); len(conflicts) > 0 {
+			// Nothing is running to protect and the core is the authority on what it
+			// can bind: start it and let its own error name the port it lost.
+			logger.Warning("xray config may not start:", conflicts[0].String())
+		}
+		if err := claimEmbeddedRelayPorts(xrayConfig); err != nil {
+			return err
+		}
 	}
-
 	invalidateTuicRelayReadiness(xrayConfig)
 	process = xray.NewProcess(xrayConfig)
 	xrayState.replace(process)

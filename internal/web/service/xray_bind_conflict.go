@@ -137,6 +137,10 @@ func configListen(raw json_util.RawMessage) string {
 	return listen
 }
 
+func configListenOverlapsLoopback(ib *xray.InboundConfig) bool {
+	return listenOverlaps(loopbackBind, bindAddr{listen: configListen(ib.Listen), v6only: streamV6Only(string(ib.StreamSettings))})
+}
+
 // configTransports reads a generated inbound's transports through the same rule
 // the save-time guards use, so the two cannot drift apart.
 func configTransports(ib *xray.InboundConfig) transportBits {

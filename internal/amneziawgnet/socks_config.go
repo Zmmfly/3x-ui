@@ -33,6 +33,19 @@ func SelectSOCKSPort(id int, used map[int]bool, preview bool) (int, error) {
 	return socksRelayPorts.Select(id, PreferredSOCKSPort(id), SOCKSBasePort+1, 65535, used, preview)
 }
 
+// ReserveExactSOCKSPort claims the port in a projected configuration before
+// starting the core. Never substitute another port for an explicit bind pair.
+func ReserveExactSOCKSPort(id, port int) error {
+	actual, err := socksRelayPorts.Reserve(id, port, port, port, nil)
+	if err != nil {
+		return err
+	}
+	if actual != port {
+		return fmt.Errorf("embedded AmneziaWG inbound %d owns port %d, its configuration requires %d", id, actual, port)
+	}
+	return nil
+}
+
 func RetainSOCKSPorts(active map[int]bool) { socksRelayPorts.Retain(active) }
 
 // ReservedSOCKSPorts protects both the preferred slot and an active alternate
