@@ -98,10 +98,54 @@ func assertChainPath(t *testing.T, port int, want string) {
 }
 
 func TestPoolUpstreamTraversesScopedMemberOnly(t *testing.T) {
-	cfg, member, pool := chainPathConfig(t, false)
-	startIsolationInstance(t, cfg)
-	assertChainPath(t, member, "direct-member")
-	assertChainPath(t, pool, "scoped-member")
+	ports := newChainTestPorts(t)
+	memberPort, poolPort, exit := ports.port(t), ports.port(t), ports.port(t)
+	member, pool := startPoolPeer(t, 'M'), startPoolPeer(t, 'P')
+	// Both paths reach the same SOCKS server. Its routing distinguishes the
+	// original member's sendThrough=origin from the pool's chosen upstream.
+	template := fmt.Sprintf(`{
+		"log":{"loglevel":"warning"},
+		"inbounds":[
+			{"listen":"127.0.0.2","tag":"member","protocol":"tunnel","port":%d,"settings":{"network":"tcp,udp","address":"127.0.0.1","port":1}},
+			{"listen":"127.0.0.2","tag":"pool","protocol":"tunnel","port":%d,"settings":{"network":"tcp,udp","address":"127.0.0.1","port":1}},
+			{"listen":"127.0.0.1","tag":"exit","protocol":"socks","port":%d,"settings":{"udp":true,"ip":"127.0.0.1"}}
+		],
+		"outbounds":[
+			{"tag":"drop","protocol":"blackhole"},
+			{"tag":"leaf","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":%d}]}},
+			{"tag":"member-hop","protocol":"freedom","sendThrough":"origin"},
+			{"tag":"pool-hop","protocol":"freedom","sendThrough":"127.0.0.3"},
+			{"tag":"member-marker","protocol":"freedom","settings":{"redirect":%q}},
+			{"tag":"pool-marker","protocol":"freedom","settings":{"redirect":%q}},
+			{"tag":"xui-pool-1","protocol":"blackhole"}
+		],
+		"routing":{"rules":[
+			{"inboundTag":["member"],"outboundTag":"leaf"},
+			{"inboundTag":["pool"],"ruleTag":"_xui-egress-pool-1-member-0","outboundTag":"leaf"},
+			{"inboundTag":["exit"],"source":["127.0.0.2/32"],"outboundTag":"member-marker"},
+			{"inboundTag":["exit"],"source":["127.0.0.3/32"],"outboundTag":"pool-marker"}
+		]},
+		"xuiOutboundChains":{"out:leaf":"out:member-hop","out:xui-pool-1":"out:pool-hop"}
+	}`, memberPort, poolPort, exit, exit, member.addr, pool.addr)
+	var cfg xray.Config
+	if err := json.Unmarshal([]byte(template), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyOutboundChains(&cfg, template, nil, map[string][]string{"xui-pool-1": {"leaf"}}); err != nil {
+		t.Fatal(err)
+	}
+	addr := func(port int) string { return fmt.Sprintf("127.0.0.2:%d", port) }
+	ports.startCore(t, &cfg, addr(memberPort))
+	for _, network := range []string{"tcp4", "udp4"} {
+		for _, path := range []struct {
+			port int
+			want byte
+		}{{memberPort, 'M'}, {poolPort, 'P'}} {
+			if got, err := poolRequest(network, addr(path.port), 3*time.Second); err != nil || got != path.want {
+				t.Fatalf("%s path from %s returned %q, want %q: %v", network, addr(path.port), got, path.want, err)
+			}
+		}
+	}
 }
 
 func TestMihomoChainCallbacksReachSeparateXrayParents(t *testing.T) {
