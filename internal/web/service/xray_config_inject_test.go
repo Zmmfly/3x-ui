@@ -438,9 +438,16 @@ func mtprotoInbound(tag string, settings string) *model.Inbound {
 	return &model.Inbound{Tag: tag, Protocol: model.MTProto, Enable: true, Settings: settings}
 }
 
+func injectMtprotoEgress(t *testing.T, cfg *xray.Config, inbound *model.Inbound) {
+	t.Helper()
+	if err := addMtprotoEgress(cfg, inbound, nil, 0, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInjectMtprotoEgress_WithOutbound(t *testing.T) {
 	cfg := egressTestConfig()
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50000,"outboundTag":"warp"}`))
 
 	if len(cfg.InboundConfigs) != 2 {
@@ -471,7 +478,7 @@ func TestInjectMtprotoEgress_WithOutbound(t *testing.T) {
 func TestInjectMtprotoEgress_NoOutboundLeavesRouting(t *testing.T) {
 	cfg := egressTestConfig()
 	before := string(cfg.RouterConfig)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50001}`))
 
 	if len(cfg.InboundConfigs) != 2 || cfg.InboundConfigs[1].Port != 50001 {
@@ -485,7 +492,7 @@ func TestInjectMtprotoEgress_NoOutboundLeavesRouting(t *testing.T) {
 func TestInjectMtprotoEgress_BalancerTag(t *testing.T) {
 	cfg := egressTestConfig()
 	cfg.RouterConfig = json_util.RawMessage(`{"rules":[],"balancers":[{"tag":"lb","selector":["warp"]}]}`)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50002,"outboundTag":"lb"}`))
 
 	var routing struct {
@@ -511,7 +518,7 @@ func TestInjectMtprotoEgress_Disabled(t *testing.T) {
 	} {
 		cfg := egressTestConfig()
 		before := string(cfg.RouterConfig)
-		injectMtprotoEgress(cfg, mtprotoInbound("inbound-443", settings))
+		injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443", settings))
 		if len(cfg.InboundConfigs) != 1 || string(cfg.RouterConfig) != before {
 			t.Fatalf("settings %s must be a no-op, got %d inbounds", settings, len(cfg.InboundConfigs))
 		}
@@ -523,7 +530,7 @@ func TestInjectMtprotoEgress_TagCollisionSkips(t *testing.T) {
 	cfg.InboundConfigs = append(cfg.InboundConfigs,
 		xray.InboundConfig{Port: 443, Protocol: "vless", Tag: "inbound-443"})
 	before := string(cfg.RouterConfig)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50003,"outboundTag":"warp"}`))
 	if len(cfg.InboundConfigs) != 2 || string(cfg.RouterConfig) != before {
 		t.Fatal("a real inbound already owning the tag must make the bridge a no-op")
@@ -533,7 +540,7 @@ func TestInjectMtprotoEgress_TagCollisionSkips(t *testing.T) {
 func TestInjectMtprotoEgress_MissingTargetSkips(t *testing.T) {
 	cfg := egressTestConfig()
 	before := string(cfg.RouterConfig)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50004,"outboundTag":"removed-subscription-outbound"}`))
 
 	if len(cfg.InboundConfigs) != 1 {
@@ -548,7 +555,7 @@ func TestInjectMtprotoEgress_BadOutboundsSkips(t *testing.T) {
 	cfg := egressTestConfig()
 	cfg.OutboundConfigs = json_util.RawMessage(`{not json`)
 	before := string(cfg.RouterConfig)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50005,"outboundTag":"direct"}`))
 
 	if len(cfg.InboundConfigs) != 1 {
@@ -562,7 +569,7 @@ func TestInjectMtprotoEgress_BadOutboundsSkips(t *testing.T) {
 func TestInjectMtprotoEgress_BadRoutingSkips(t *testing.T) {
 	cfg := egressTestConfig()
 	cfg.RouterConfig = json_util.RawMessage(`{not json`)
-	injectMtprotoEgress(cfg, mtprotoInbound("inbound-443",
+	injectMtprotoEgress(t, cfg, mtprotoInbound("inbound-443",
 		`{"routeThroughXray":true,"routeXrayPort":50006,"outboundTag":"direct"}`))
 
 	if len(cfg.InboundConfigs) != 1 {

@@ -11,11 +11,10 @@ file locations when it can answer in one hop.
 - Backend: Go 1.27 (`module github.com/mhsanaei/3x-ui/v3`), Gin, GORM.
   Runs Xray-core as a managed child process (`internal/xray/process.go`) and
   imports `github.com/xtls/xray-core` for config types + gRPC stats/handler/router
-  API. MTProto inbounds run a second managed child — the `mtg-multi` binary
-  (a multi-secret mtg fork — NOT a Go dependency; its prebuilt release binary is
-  fetched at image/release build time by `DockerInit.sh` + `release.yml`,
-  panel-side code in `internal/mtproto/`) — outside Xray, one process per inbound
-  serving each
+  API. Each MTProto inbound runs one managed `mtg-multi` process. Docker and
+  release builds run `scripts/build-mtg.sh` to verify the pinned upstream
+  commit and apply the panel's per-account egress patch. The supervisor in
+  `internal/mtproto/` writes each
   client's FakeTLS secret via the fork's `[secrets]` section (plus per-client
   ad-tags via `[secret-ad-tags]` and per-client data quota / expiry via
   `[secret-limits]`, mapped from the client's `totalGB`/`expiryTime`). Client,
@@ -208,6 +207,11 @@ DB/dialect, node sync, the Xray gRPC API or hot apply, or parser code. Node sync
 `runtime.Remote` call gets a cell in `internal/web/node_contract_test.go` (fast,
 in `make test-go`; a method without one fails it), and a multi-tick flow (cron,
 adopt, node down) gets one in `internal/nodee2e/node_sync_test.go`.
+
+`make mtproto-e2e` builds the packaged MTProto sidecar and Xray, then sends
+three authenticated Telegram clients through one listener to loopback DCs.
+CI also requires `TestMTProtoClientEgress` to pass in the real-core job with
+both `MTG_E2E_BINARY` and `XRAY_E2E_BINARY` set.
 
 Common targets: `make gen` (regenerate Zod/OpenAPI), `make lint` (Go + frontend),
 `make test` (Go `-shuffle=on` + frontend), `make race`, `make build`. See `Makefile`.

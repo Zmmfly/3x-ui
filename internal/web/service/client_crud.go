@@ -854,6 +854,19 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 			return false, common.NewError("Duplicate subId:", updated.SubID)
 		}
 	}
+	// mtg authenticates and enforces limits from the inbound's secret list. A
+	// filtered edit of the shared identity must update every MTProto listener.
+	if len(inboundIds) < len(attachedIds) && (updated.Email != existing.Email || updated.Secret != existing.Secret ||
+		updated.Enable != existing.Enable || updated.ExpiryTime != existing.ExpiryTime || updated.TotalGB != existing.TotalGB || updated.AdTag != existing.AdTag) {
+		var mtprotoIDs []int
+		if err := database.GetDB().Model(&model.Inbound{}).
+			Joins("JOIN client_inbounds ci ON ci.inbound_id = inbounds.id").
+			Where("ci.client_id = ? AND inbounds.protocol = ?", id, model.MTProto).
+			Pluck("inbounds.id", &mtprotoIDs).Error; err != nil {
+			return false, err
+		}
+		inboundIds = uniqueInts(append(inboundIds, mtprotoIDs...))
+	}
 
 	var inboundFlows map[int]string
 	if keepInboundFlows {

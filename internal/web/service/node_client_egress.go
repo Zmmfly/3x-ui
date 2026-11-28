@@ -116,6 +116,9 @@ func SaveNodeClientEgress(policy nodeegress.Policy) error {
 	} else if installedPolicy(policy.Channel, string(raw)) {
 		return nil
 	}
+	if err := (&InboundService{}).ReconcileRunningMtprotoEgress(); err != nil {
+		return err
+	}
 	x := &XrayService{}
 	if x.IsXrayRunning() {
 		if err := x.RestartXray(false); err != nil {
@@ -366,7 +369,7 @@ func collectNodeClientEgress(cfg *xray.Config) ([]clientEgressRoute, error) {
 			return nil, err
 		}
 		// The satellite already owns quota, online state and per-user traffic.
-		level, err := tuicRelayPolicyLevel(cfg)
+		level, err := sidecarRelayPolicyLevel(cfg)
 		if err != nil {
 			return nil, err
 		}

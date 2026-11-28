@@ -1,0 +1,763 @@
+diff --git a/internal/cli/run_proxy.go b/internal/cli/run_proxy.go
+index dc4b6c1..27439f2 100644
+--- a/internal/cli/run_proxy.go
++++ b/internal/cli/run_proxy.go
+@@ -289,6 +289,7 @@ func makeSecretsReloader(configPath string) func() (mtglib.SecretConfig, error)
+ 
+ 		return mtglib.SecretConfig{
+ 			Secrets:      conf.GetSecrets(),
++			NativeEgress: conf.NativeEgress,
+ 			SecretAdTags: conf.GetSecretAdTags(),
+ 			GlobalAdTag:  conf.GetAdTag(),
+ 			Limits:       conf.GetSecretLimits(),
+@@ -375,6 +376,7 @@ func runProxy(conf *config.Config, version, configPath string) error { //nolint:
+ 		APIToken:        conf.GetAPIToken(),
+ 		SecretsReloader: makeSecretsReloader(configPath),
+ 
++		NativeEgress:   conf.NativeEgress,
+ 		GlobalAdTag:    conf.GetAdTag(),
+ 		SecretAdTags:   conf.GetSecretAdTags(),
+ 		SecretLimits:   conf.GetSecretLimits(),
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 7cc0a2f..b44b272 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -39,6 +39,7 @@ type Config struct {
+ 	Secrets                     map[string]mtglib.Secret     `json:"secrets"`
+ 	AdTag                       TypeAdTag                    `json:"adTag"`
+ 	SecretAdTags                map[string]TypeAdTag         `json:"secretAdTags"`
++	NativeEgress                map[string]bool              `json:"nativeEgress"`
+ 	SecretLimits                map[string]ConfigSecretLimit `json:"secretLimits"`
+ 	UsageStateFile              string                       `json:"usageStateFile"`
+ 	APIToken                    string                       `json:"apiToken"`
+diff --git a/internal/config/parse.go b/internal/config/parse.go
+index 82ed92e..0379ef7 100644
+--- a/internal/config/parse.go
++++ b/internal/config/parse.go
+@@ -15,6 +15,7 @@ type tomlConfig struct {
+ 	Secrets                  map[string]string `toml:"secrets" json:"secrets,omitempty"`
+ 	AdTag                    string            `toml:"ad-tag" json:"adTag,omitempty"`
+ 	SecretAdTags             map[string]string `toml:"secret-ad-tags" json:"secretAdTags,omitempty"`
++	NativeEgress             map[string]bool   `toml:"native-egress" json:"nativeEgress,omitempty"`
+ 	SecretLimits             map[string]struct {
+ 		Quota      string `toml:"quota" json:"quota,omitempty"`
+ 		QuotaReset string `toml:"quota-reset" json:"quotaReset,omitempty"`
+diff --git a/internal/config/secret_proxy_test.go b/internal/config/secret_proxy_test.go
+new file mode 100644
+index 0000000..306313f
+--- /dev/null
++++ b/internal/config/secret_proxy_test.go
+@@ -0,0 +1,14 @@
++package config_test
++
++import (
++	"testing"
++
++	"github.com/mhsanaei/mtg-multi/internal/config"
++)
++
++func TestSecretBoundProxyScheme(t *testing.T) {
++	var u config.TypeProxyURL
++	if err := u.Set("socks5+secret://control:password@127.0.0.1:1080"); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/internal/config/type_proxy_url.go b/internal/config/type_proxy_url.go
+index 0e4a418..c0685ac 100644
+--- a/internal/config/type_proxy_url.go
++++ b/internal/config/type_proxy_url.go
+@@ -23,6 +23,11 @@ func (t *TypeProxyURL) Set(value string) error {
+ 	}
+ 
+ 	switch parsedURL.Scheme {
++	case "socks5+secret":
++		password, _ := parsedURL.User.Password()
++		if parsedURL.User.Username() == "" || password == "" {
++			return fmt.Errorf("secret-aware SOCKS5 requires control credentials")
++		}
+ 	case "socks5", "socks5h":
+ 	default:
+ 		return fmt.Errorf("unsupported schema: %s", parsedURL.Scheme)
+diff --git a/mtglib/internal/middleproxy/egress_socket_test.go b/mtglib/internal/middleproxy/egress_socket_test.go
+new file mode 100644
+index 0000000..48da89f
+--- /dev/null
++++ b/mtglib/internal/middleproxy/egress_socket_test.go
+@@ -0,0 +1,247 @@
++package middleproxy
++
++import (
++	"bytes"
++	"crypto/aes"
++	"crypto/cipher"
++	"crypto/rand"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/mhsanaei/mtg-multi/essentials"
++	"github.com/stretchr/testify/require"
++)
++
++type egressTestDialer func(string, string) (essentials.Conn, error)
++
++type egressDestinationConn struct {
++	essentials.Conn
++	destination net.Addr
++}
++
++func (c egressDestinationConn) RemoteAddr() net.Addr { return c.destination }
++
++// Model a SOCKS5 server which supplies the actual BND.ADDR and BND.PORT
++// from its successful CONNECT reply.
++type egressBoundConn struct {
++	egressDestinationConn
++	bound, remote *net.TCPAddr
++}
++
++func (c egressBoundConn) SOCKSEndpoints() (local, remote *net.TCPAddr) {
++	return c.bound, c.remote
++}
++
++func (dial egressTestDialer) Dial(network, address string) (essentials.Conn, error) {
++	return dial(network, address)
++}
++
++var errEgressHandshake = errors.New("middle could not authenticate encrypted RPC handshake")
++
++// The middle derives its keys exclusively from the four-tuple accepted by
++// its socket. A direct proxy must deliver a tagged request and the response.
++// A separate TCP exit demonstrates what happens when the proxy cannot see
++// the ephemeral source port actually observed by the middle.
++func TestAdvertisingEgressSocket(t *testing.T) {
++	for _, tc := range []struct {
++		name           string
++		viaExit, bound bool
++	}{
++		{name: "direct"},
++		{name: "separate-TCP-exit", viaExit: true},
++		{name: "separate-TCP-exit-with-SOCKS-bound-endpoint", viaExit: true, bound: true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			secret := make([]byte, 32)
++			_, err := rand.Read(secret)
++			require.NoError(t, err)
++			params := DialParams{
++				DC: 2, ClientAddr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 9), Port: 4567},
++				PublicIPv4: net.IPv4(127, 0, 0, 1), AdvertisedPort: 443,
++			}
++			_, err = rand.Read(params.AdTag[:])
++			require.NoError(t, err)
++			payload := make([]byte, 32)
++			_, err = rand.Read(payload)
++			require.NoError(t, err)
++
++			middle, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++			require.NoError(t, err)
++			defer middle.Close()
++			peer := make(chan *net.TCPAddr, 1)
++			result := make(chan error, 1)
++			go func() {
++				conn, err := middle.AcceptTCP()
++				if err != nil {
++					result <- err
++					return
++				}
++				defer conn.Close()
++				peer <- toTCPAddr(conn.RemoteAddr())
++				result <- serveEgressMiddle(conn, secret, params, payload)
++			}()
++
++			nextHop := middle.Addr().String()
++			var exitSource <-chan *net.TCPAddr
++			if tc.viaExit {
++				nextHop, exitSource = tcpEgressForwarder(t, nextHop)
++			}
++			var source *net.TCPAddr
++			dial := egressTestDialer(func(network, address string) (essentials.Conn, error) {
++				conn, err := net.DialTimeout(network, nextHop, 2*time.Second)
++				if err != nil {
++					return nil, err
++				}
++				if err = conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
++					_ = conn.Close()
++					return nil, err
++				}
++				source = toTCPAddr(conn.LocalAddr())
++				// Even giving mtg the true remote address and public source IP
++				// cannot supply a remote exit's actual ephemeral source port.
++				destination, err := net.ResolveTCPAddr(network, address)
++				if err != nil {
++					_ = conn.Close()
++					return nil, err
++				}
++				tunnel := egressDestinationConn{essentials.WrapNetConn(conn), destination}
++				if tc.bound {
++					return egressBoundConn{tunnel, <-exitSource, destination}, nil
++				}
++				return tunnel, nil
++			})
++			mgr := &Manager{ready: true, secret: secret, preferIP: "only-ipv4", middleV4: map[int][]string{2: {middle.Addr().String()}}}
++			stream, _, err := mgr.DialProxyStream(dial, params)
++			wireSource := <-peer
++			if tc.viaExit && !tc.bound {
++				require.ErrorContains(t, err, "cannot read handshake response")
++				require.ErrorIs(t, <-result, errEgressHandshake)
++				require.NotEqual(t, source.Port, wireSource.Port)
++				t.Logf("plaintext nonce succeeded, encrypted handshake rejected: source port %d at mtg, %d at middle", source.Port, wireSource.Port)
++				return
++			}
++			require.NoError(t, err)
++			defer stream.Close()
++			if tc.viaExit {
++				require.NotEqual(t, source.Port, wireSource.Port)
++			} else {
++				require.Equal(t, source.String(), wireSource.String())
++			}
++			_, err = stream.Write(frameIntermediate(payload))
++			require.NoError(t, err)
++			reply := make([]byte, 4+len(params.AdTag)+len(payload))
++			_, err = io.ReadFull(stream, reply)
++			require.NoError(t, err)
++			require.Equal(t, frameIntermediate(append(params.AdTag[:], payload...)), reply)
++			require.NoError(t, <-result)
++			t.Logf("middle verified the 16-byte advertisement tag and echoed %d payload bytes; source ports mtg=%d, middle=%d", len(payload), source.Port, wireSource.Port)
++		})
++	}
++}
++
++func tcpEgressForwarder(t *testing.T, target string) (string, <-chan *net.TCPAddr) {
++	t.Helper()
++	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = ln.Close() })
++	bound := make(chan *net.TCPAddr, 1)
++	go func() {
++		defer close(bound)
++		client, err := ln.AcceptTCP()
++		if err != nil {
++			return
++		}
++		defer client.Close()
++		// Reserve a distinct source port while the client's existing socket
++		// owns its port, then use it for the actual outgoing connection.
++		reserved, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++		if err != nil {
++			return
++		}
++		redial := net.Dialer{LocalAddr: reserved.Addr(), Timeout: 2 * time.Second}
++		_ = reserved.Close()
++		exit, err := redial.Dial("tcp4", target)
++		if err != nil {
++			return
++		}
++		defer exit.Close()
++		bound <- toTCPAddr(exit.LocalAddr())
++		go func() { _, _ = io.Copy(exit, client) }()
++		_, _ = io.Copy(client, exit)
++	}()
++	return ln.Addr().String(), bound
++}
++
++func serveEgressMiddle(conn *net.TCPConn, secret []byte, params DialParams, payload []byte) error {
++	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
++		return err
++	}
++	raw := newFrameConn(conn, seqNoNonce)
++	nonce, err := raw.readPacket()
++	if err != nil {
++		return err
++	}
++	if len(nonce) != 32 || !bytes.Equal(nonce[:4], tagNonce) || !bytes.Equal(nonce[4:8], secret[:4]) || !bytes.Equal(nonce[8:12], nonceCryptoAES) {
++		return errors.New("invalid plaintext RPC nonce request")
++	}
++	req := &nonceRequest{keySelector: nonce[4:8], cryptoTS: nonce[12:16], nonce: nonce[16:]}
++	reply := bytes.Clone(nonce)
++	if _, err := rand.Read(reply[16:]); err != nil {
++		return err
++	}
++	var encoded bytes.Buffer
++	if err := newFrameConn(&encoded, seqNoNonce).writePacket(reply); err != nil {
++		return err
++	}
++	// The plaintext nonce response ends at its CRC. The next byte on
++	// this direction starts the first AES-CBC ciphertext block.
++	if _, err := conn.Write(encoded.Bytes()[:frameMinMessageLength+len(reply)]); err != nil {
++		return err
++	}
++	// readPacket consumed the plaintext CRC. The remaining frame padding
++	// belongs to this nonce exchange, before the encrypted phase.
++	if _, err := io.CopyN(io.Discard, conn, 4); err != nil {
++		return err
++	}
++	resp := &nonceResponse{nonce: reply[16:]}
++	source, target := toTCPAddr(conn.RemoteAddr()), toTCPAddr(conn.LocalAddr())
++	serverKey, serverIV := deriveKey(purposeServer, req, resp, source, target, secret)
++	clientKey, clientIV := deriveKey(purposeClient, req, resp, source, target, secret)
++	serverCipher, err := aes.NewCipher(serverKey)
++	if err != nil {
++		return err
++	}
++	clientCipher, err := aes.NewCipher(clientKey)
++	if err != nil {
++		return err
++	}
++	frame := newFrameConn(newCBCConn(conn, cipher.NewCBCEncrypter(serverCipher, serverIV), cipher.NewCBCDecrypter(clientCipher, clientIV)), seqNoHandshake)
++	handshake, err := frame.readPacket()
++	if err != nil {
++		return fmt.Errorf("%w: %w", errEgressHandshake, err)
++	}
++	if !bytes.Equal(handshake, handshakeRequestBytes()) {
++		return errEgressHandshake
++	}
++	if err := frame.writePacket(handshakeRequestBytes()); err != nil {
++		return err
++	}
++	msg, err := frame.readPacket()
++	if err != nil {
++		return err
++	}
++	if len(msg) != 84+len(payload) || !bytes.Equal(msg[:4], tagProxyRequest) ||
++		binary.LittleEndian.Uint32(msg[4:8])&flagHasAdTag == 0 || !bytes.Equal(msg[16:36], encodeIPPort(params.ClientAddr)) ||
++		!bytes.Equal(msg[60:64], proxyRequestProxyTag) || msg[64] != adTagLength ||
++		!bytes.Equal(msg[65:81], params.AdTag[:]) || !bytes.Equal(msg[84:], payload) {
++		return errors.New("middle received incorrect RPC_PROXY_REQ payload or advertising tag")
++	}
++	answer := append(bytes.Clone(tagProxyAns), msg[4:16]...)
++	answer = append(answer, msg[65:81]...)
++	return frame.writePacket(append(answer, msg[84:]...))
++}
+diff --git a/mtglib/internal/middleproxy/manager.go b/mtglib/internal/middleproxy/manager.go
+index 6f18c81..432c960 100644
+--- a/mtglib/internal/middleproxy/manager.go
++++ b/mtglib/internal/middleproxy/manager.go
+@@ -333,6 +333,14 @@ func (m *Manager) DialProxyStream(dialer Dialer, params DialParams) (essentials.
+ 
+ 		local := toTCPAddr(conn.LocalAddr())
+ 		remote := toTCPAddr(conn.RemoteAddr())
++		endpoints, viaSOCKS := conn.(interface{ SOCKSEndpoints() (*net.TCPAddr, *net.TCPAddr) })
++		if viaSOCKS {
++			local, remote = endpoints.SOCKSEndpoints()
++			if local == nil || remote == nil {
++				conn.Close() //nolint:errcheck
++				return nil, nil, fmt.Errorf("SOCKS exit did not report its public TCP endpoints")
++			}
++		}
+ 
+ 		// Pick the advertised public IP whose family matches the socket, so the
+ 		// key schedule and RPC_PROXY_REQ agree with what the middle proxy sees.
+@@ -340,6 +348,10 @@ func (m *Manager) DialProxyStream(dialer Dialer, params DialParams) (essentials.
+ 		if local.IP.To4() == nil {
+ 			publicIP = params.PublicIPv6
+ 		}
++		if viaSOCKS {
++			// The ingress host's IP cannot describe a different egress host.
++			publicIP = nil
++		}
+ 
+ 		// The key schedule uses our source IP as the middle proxy sees it. On a
+ 		// public host that is conn.LocalAddr(); the operator can override the IP
+diff --git a/mtglib/proxy.go b/mtglib/proxy.go
+index 12daeac..54d1ded 100644
+--- a/mtglib/proxy.go
++++ b/mtglib/proxy.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"maps"
+ 	"math"
+ 	"net"
+ 	"sort"
+@@ -46,7 +47,8 @@ type secretSet struct {
+ 	globalAdTag *[AdTagLength]byte
+ 	// limits[i] holds the governance limits (quota, expiry, disabled) for
+ 	// secrets[i]; the zero value means the secret is unrestricted.
+-	limits []SecretLimits
++	nativeEgress map[string]bool
++	limits       []SecretLimits
+ }
+ 
+ // effectiveAdTag returns the advertising tag that applies to secrets[i]: the
+@@ -90,7 +92,7 @@ func (s *secretSet) toConfig() SecretConfig {
+ 		}
+ 	}
+ 
+-	return SecretConfig{Secrets: secrets, SecretAdTags: perSecret, GlobalAdTag: s.globalAdTag, Limits: limits}
++	return SecretConfig{Secrets: secrets, SecretAdTags: perSecret, GlobalAdTag: s.globalAdTag, Limits: limits, NativeEgress: maps.Clone(s.nativeEgress)}
+ }
+ 
+ // buildSecretSet turns a name->secret map into an immutable, name-sorted
+@@ -420,6 +422,7 @@ func (p *Proxy) swapSecretConfigLocked(cfg SecretConfig) error {
+ 	}
+ 
+ 	newSet := buildSecretSet(cfg.Secrets, cfg.SecretAdTags, cfg.GlobalAdTag, cfg.Limits)
++	newSet.nativeEgress = maps.Clone(cfg.NativeEgress)
+ 	oldSet := p.secrets.Swap(newSet)
+ 
+ 	for _, name := range newSet.names {
+@@ -483,7 +486,7 @@ func (p *Proxy) closeStaleConns(oldSet, newSet *secretSet) {
+ 	p.liveMu.Lock()
+ 	for name, conns := range p.liveConns {
+ 		if newKey, kept := newKeys[name]; kept {
+-			if oldKey, had := oldKeys[name]; had && oldKey == newKey {
++			if oldKey, had := oldKeys[name]; had && oldKey == newKey && oldSet.nativeEgress[name] == newSet.nativeEgress[name] {
+ 				continue
+ 			}
+ 		}
+@@ -634,6 +637,7 @@ func (p *Proxy) doFakeTLSHandshake(ctx *streamContext) bool {
+ 	matchedSecret := set.secrets[result.MatchedIndex]
+ 	ctx.matchedSecretKey = matchedSecret.Key[:]
+ 	ctx.secretName = set.names[result.MatchedIndex]
++	ctx.nativeEgress = set.nativeEgress[ctx.secretName]
+ 	ctx.adTag = set.effectiveAdTag(result.MatchedIndex)
+ 	ctx.logger = ctx.logger.BindStr("secret_name", ctx.secretName)
+ 
+@@ -698,13 +702,35 @@ func (p *Proxy) wrapTraffic(conn essentials.Conn, ctx *streamContext) essentials
+ 	}
+ }
+ 
++// telegramDialer carries the authenticated stream through both DC and middle-proxy dials.
++type telegramDialer struct {
++	ctx     context.Context
++	network Network
++}
++
++func (d telegramDialer) Dial(network, address string) (essentials.Conn, error) {
++	return d.network.DialContext(d.ctx, network, address)
++}
++
++type authenticatedSecretKey struct{}
++
++// AuthenticatedSecret returns the matched name and its selected native mode.
++func AuthenticatedSecret(ctx context.Context) (name string, native, authenticated bool) {
++	stream, ok := ctx.Value(authenticatedSecretKey{}).(*streamContext)
++	if !ok {
++		return "", false, false
++	}
++	return stream.secretName, stream.nativeEgress, true
++}
++
+ func (p *Proxy) doTelegramCall(ctx *streamContext) error {
++	dialer := telegramDialer{context.WithValue(ctx, authenticatedSecretKey{}, ctx), p.network}
+ 	// When this stream carries an advertising tag, route it through a Telegram
+ 	// middle proxy so a sponsored channel appears. On any failure we log and
+ 	// fall through to the direct path so the client stays online (availability
+ 	// is favored over the sponsored channel).
+ 	if ctx.adTag != nil && p.middleProxy != nil {
+-		if err := p.doMiddleProxyCall(ctx); err != nil {
++		if err := p.doMiddleProxyCall(ctx, dialer); err != nil {
+ 			ctx.logger.WarningError("cannot route through middle proxy, using direct connection", err)
+ 		} else {
+ 			return nil
+@@ -738,7 +764,7 @@ func (p *Proxy) doTelegramCall(ctx *streamContext) error {
+ 	)
+ 
+ 	for _, addr := range addresses {
+-		conn, err = p.network.Dial(addr.Network, addr.Address)
++		conn, err = dialer.Dial(addr.Network, addr.Address)
+ 		if err == nil {
+ 			foundAddr = addr
+ 			break
+@@ -781,10 +807,10 @@ func (p *Proxy) doTelegramCall(ctx *streamContext) error {
+ // with the advertising tag. It returns an error (leaving ctx.telegramConn
+ // unset) if the middle proxy cannot be reached, so the caller can fall back to
+ // a direct connection.
+-func (p *Proxy) doMiddleProxyCall(ctx *streamContext) error {
++func (p *Proxy) doMiddleProxyCall(ctx *streamContext, dialer middleproxy.Dialer) error {
+ 	clientAddr, _ := ctx.clientConn.RemoteAddr().(*net.TCPAddr)
+ 
+-	stream, middleIP, err := p.middleProxy.DialProxyStream(p.network, middleproxy.DialParams{
++	stream, middleIP, err := p.middleProxy.DialProxyStream(dialer, middleproxy.DialParams{
+ 		DC:             ctx.dc,
+ 		ClientAddr:     clientAddr,
+ 		PublicIPv4:     p.ourIPv4,
+@@ -852,6 +878,7 @@ func NewProxy(opts ProxyOpts) (*Proxy, error) {
+ 	updatersLogger := logger.Named("telegram-updaters")
+ 
+ 	initialSet := buildSecretSet(opts.getSecrets(), opts.SecretAdTags, opts.GlobalAdTag, opts.SecretLimits)
++	initialSet.nativeEgress = maps.Clone(opts.NativeEgress)
+ 
+ 	stats := NewProxyStats()
+ 	for _, name := range initialSet.names {
+diff --git a/mtglib/proxy_adtag_test.go b/mtglib/proxy_adtag_test.go
+index 8c254cc..7c0f7d3 100644
+--- a/mtglib/proxy_adtag_test.go
++++ b/mtglib/proxy_adtag_test.go
+@@ -64,3 +64,21 @@ func TestReloadKeepsAdTags(t *testing.T) {
+ 	require.NotNil(t, p.secrets.Load().globalAdTag)
+ 	assert.Equal(t, global, *p.secrets.Load().globalAdTag)
+ }
++
++func TestReloadKeepsNativeEgressWithAdvertisingTag(t *testing.T) {
++	t.Parallel()
++	alice := GenerateSecret("alice.example.com")
++	bob := GenerateSecret("bob.example.com")
++	users := map[string]Secret{"alice": alice, "bob": bob}
++	tag := [AdTagLength]byte{0xfe}
++	p := newReloadTestProxy(users)
++	p.reloader = func() (SecretConfig, error) {
++		return SecretConfig{Secrets: users, GlobalAdTag: &tag, NativeEgress: map[string]bool{"alice": true}}, nil
++	}
++	require.NoError(t, p.ReloadSecrets())
++	set := p.secrets.Load()
++	assert.True(t, set.nativeEgress["alice"])
++	assert.False(t, set.nativeEgress["bob"])
++	assert.True(t, set.toConfig().NativeEgress["alice"])
++	assert.Equal(t, tag, *set.effectiveAdTag(0))
++}
+diff --git a/mtglib/proxy_api.go b/mtglib/proxy_api.go
+index 1ae7e82..d7bb8c3 100644
+--- a/mtglib/proxy_api.go
++++ b/mtglib/proxy_api.go
+@@ -161,6 +161,7 @@ func (p *Proxy) DeleteSecret(name string) error {
+ 	}
+ 
+ 	delete(cfg.Secrets, name)
++	delete(cfg.NativeEgress, name)
+ 	delete(cfg.SecretAdTags, name)
+ 
+ 	return p.swapSecretConfigLocked(cfg)
+diff --git a/mtglib/proxy_opts.go b/mtglib/proxy_opts.go
+index 6b85e6a..f31c099 100644
+--- a/mtglib/proxy_opts.go
++++ b/mtglib/proxy_opts.go
+@@ -14,6 +14,9 @@ type SecretConfig struct {
+ 	// must be valid.
+ 	Secrets map[string]Secret
+ 
++	// NativeEgress names accounts retaining their original direct TCP route.
++	NativeEgress map[string]bool
++
+ 	// SecretAdTags carries optional per-secret advertising tag overrides keyed
+ 	// by secret name. A name absent here falls back to GlobalAdTag.
+ 	SecretAdTags map[string][AdTagLength]byte
+@@ -45,6 +48,9 @@ type ProxyOpts struct {
+ 	// tried until one validates.
+ 	Secrets map[string]Secret
+ 
++	// NativeEgress names accounts retaining their original direct TCP route.
++	NativeEgress map[string]bool
++
+ 	// Network defines a network instance which should be used for all network
+ 	// communications made by proxies.
+ 	//
+diff --git a/mtglib/stream_context.go b/mtglib/stream_context.go
+index 8051d43..5404426 100644
+--- a/mtglib/stream_context.go
++++ b/mtglib/stream_context.go
+@@ -19,6 +19,7 @@ type streamContext struct {
+ 	dc               int
+ 	matchedSecretKey []byte
+ 	secretName       string
++	nativeEgress     bool
+ 	adTag            *[AdTagLength]byte
+ 	logger           Logger
+ 
+diff --git a/network/socks5.go b/network/socks5.go
+index 1d19588..348a638 100644
+--- a/network/socks5.go
++++ b/network/socks5.go
+@@ -5,6 +5,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net"
++	"net/netip"
+ 	"net/url"
+ 
+ 	"github.com/mhsanaei/mtg-multi/essentials"
+@@ -41,13 +42,34 @@ func (s socks5Dialer) DialContext(ctx context.Context, network, address string)
+ 		return nil, fmt.Errorf("cannot perform a handshake: %w", err)
+ 	}
+ 
+-	if err := s.connect(conn, address); err != nil {
++	bound, err := s.connect(conn, address)
++	if err != nil {
+ 		conn.Close() //nolint: errcheck
+ 
+ 		return nil, fmt.Errorf("cannot connect to a destination host %s: %w", address, err)
+ 	}
+ 
+-	return conn, nil
++	remote, _ := netip.ParseAddrPort(address)
++	return socksEgressConn{Conn: conn, bound: bound, remote: remote}, nil
++}
++
++type socksEgressConn struct {
++	essentials.Conn
++	bound, remote netip.AddrPort
++}
++
++// SOCKSEndpoints reports the socket visible to the destination when the
++// SOCKS server supplies a concrete RFC 1928 CONNECT bind address. Some
++// proxies return an unspecified address or repeat the listener itself.
++func (c socksEgressConn) SOCKSEndpoints() (*net.TCPAddr, *net.TCPAddr) {
++	if !c.bound.IsValid() || c.bound.Port() == 0 || c.bound.Addr().IsUnspecified() || !c.remote.IsValid() {
++		return nil, nil
++	}
++	if relay, ok := c.Conn.RemoteAddr().(*net.TCPAddr); ok &&
++		relay.Port == int(c.bound.Port()) && relay.IP.Equal(c.bound.Addr().AsSlice()) {
++		return nil, nil
++	}
++	return net.TCPAddrFromAddrPort(c.bound), net.TCPAddrFromAddrPort(c.remote)
+ }
+ 
+ func (s socks5Dialer) handshake(conn io.ReadWriter) error {
+@@ -108,10 +130,10 @@ func (s socks5Dialer) handshakeAuth(conn io.ReadWriter) error {
+ 	return nil
+ }
+ 
+-func (s socks5Dialer) connect(conn io.ReadWriter, address string) error {
++func (s socks5Dialer) connect(conn io.ReadWriter, address string) (netip.AddrPort, error) {
+ 	addrType, host, port, err := socks5.ParseAddress(address)
+ 	if err != nil {
+-		return fmt.Errorf("cannot parse address: %w", err)
++		return netip.AddrPort{}, fmt.Errorf("cannot parse address: %w", err)
+ 	}
+ 
+ 	if addrType == socks5.ATYPDomain {
+@@ -121,19 +143,20 @@ func (s socks5Dialer) connect(conn io.ReadWriter, address string) error {
+ 	request := socks5.NewRequest(socks5.CmdConnect, addrType, host, port)
+ 
+ 	if _, err := request.WriteTo(conn); err != nil {
+-		return fmt.Errorf("cannot send a request: %w", err)
++		return netip.AddrPort{}, fmt.Errorf("cannot send a request: %w", err)
+ 	}
+ 
+ 	response, err := socks5.NewReplyFrom(conn)
+ 	if err != nil {
+-		return fmt.Errorf("cannot read a response: %w", err)
++		return netip.AddrPort{}, fmt.Errorf("cannot read a response: %w", err)
+ 	}
+ 
+ 	if response.Rep != socks5.RepSuccess {
+-		return fmt.Errorf("unsuccessful request: %v", response.Rep)
++		return netip.AddrPort{}, fmt.Errorf("unsuccessful request: %v", response.Rep)
+ 	}
+ 
+-	return nil
++	bound, _ := netip.ParseAddrPort(response.Address())
++	return bound, nil
+ }
+ 
+ // NewSocks5Dialer build a new dialer from a given one (so, in theory you can
+diff --git a/network/v2/proxy_network.go b/network/v2/proxy_network.go
+index 81c314c..0b2548a 100644
+--- a/network/v2/proxy_network.go
++++ b/network/v2/proxy_network.go
+@@ -2,19 +2,25 @@ package network
+ 
+ import (
+ 	"context"
++	"crypto/sha256"
++	"encoding/hex"
+ 	"fmt"
+ 	"net"
+ 	"net/http"
+ 	"net/url"
++	"strings"
+ 
+ 	"github.com/mhsanaei/mtg-multi/essentials"
+ 	"github.com/mhsanaei/mtg-multi/mtglib"
++	strictsocks "github.com/mhsanaei/mtg-multi/network"
+ 	"golang.org/x/net/proxy"
+ )
+ 
+ type proxyNetwork struct {
+ 	mtglib.Network
+-	client proxy.ContextDialer
++	client        proxy.ContextDialer
++	secretProxy   *url.URL
++	nativeControl bool
+ }
+ 
+ func (p proxyNetwork) Dial(network, address string) (essentials.Conn, error) {
+@@ -22,6 +28,25 @@ func (p proxyNetwork) Dial(network, address string) (essentials.Conn, error) {
+ }
+ 
+ func (p proxyNetwork) DialContext(ctx context.Context, network, address string) (essentials.Conn, error) {
++	if p.secretProxy != nil {
++		u := *p.secretProxy
++		name, native, authenticated := mtglib.AuthenticatedSecret(ctx)
++		if native || (!authenticated && p.nativeControl) {
++			return p.Network.DialContext(ctx, network, address)
++		}
++		if authenticated {
++			password, _ := u.User.Password()
++			u.User = url.UserPassword(relayUsername(name), password)
++		}
++		// The mtg dialer offers only RFC 1929 when given credentials.
++		// Losing authentication must never discard a client's routing identity.
++		dialer, err := strictsocks.NewSocks5Dialer(p.Network, &u)
++		if err != nil {
++			return nil, err
++		}
++		// The bridge can have a different IP family from the Telegram DC.
++		return dialer.DialContext(ctx, "tcp", address)
++	}
+ 	conn, err := p.client.DialContext(ctx, network, address)
+ 	if err != nil {
+ 		return nil, err
+@@ -56,13 +81,32 @@ func proxyServerDialer(base mtglib.Network) *net.Dialer {
+ }
+ 
+ func NewProxyNetwork(base mtglib.Network, proxyURL *url.URL) (*proxyNetwork, error) {
++	var secretProxy *url.URL
++	if proxyURL.Scheme == "socks5+secret" {
++		u := *proxyURL
++		u.Scheme = "socks5"
++		secretProxy, proxyURL = &u, &u
++	}
+ 	socks, err := proxy.FromURL(proxyURL, proxyServerDialer(base))
+ 	if err != nil {
+ 		return nil, fmt.Errorf("cannot build proxy dialer: %w", err)
+ 	}
+ 
+ 	return &proxyNetwork{
+-		Network: base,
+-		client:  socks.(proxy.ContextDialer),
++		Network:       base,
++		client:        socks.(proxy.ContextDialer),
++		secretProxy:   secretProxy,
++		nativeControl: secretProxy != nil && secretProxy.Query().Get("native-control") == "true",
+ 	}, nil
+ }
++
++// RFC 1929 caps usernames at 255 bytes. Keep the management-account namespace
++// distinct even when an operator's named secret resembles an internal alias.
++func relayUsername(email string) string {
++	const prefix = ".xui-mtg-"
++	if len(email) <= 255 && !strings.HasPrefix(email, prefix) {
++		return email
++	}
++	sum := sha256.Sum256([]byte(email))
++	return prefix + "id-" + hex.EncodeToString(sum[:])
++}
+diff --git a/network/v2/socks_proxy_test.go b/network/v2/socks_proxy_test.go
+index 0640022..2578c69 100644
+--- a/network/v2/socks_proxy_test.go
++++ b/network/v2/socks_proxy_test.go
+@@ -116,6 +116,19 @@ func (suite *SocksProxyTestSuite) TestRead() {
+ 	}
+ }
+ 
++func (suite *SocksProxyTestSuite) TestSecretProxyRequiresAuthentication() {
++	u := *suite.noAuthURL
++	u.Scheme = "socks5+secret"
++	u.User = url.UserPassword("control", "password")
++	n, err := network.NewProxyNetwork(suite.baseNetwork, &u)
++	require.NoError(suite.T(), err)
++	conn, err := n.Dial("tcp", suite.EchoServerAddr())
++	if conn != nil {
++		_ = conn.Close()
++	}
++	require.Error(suite.T(), err)
++}
++
+ func (suite *SocksProxyTestSuite) TearDownSuite() {
+ 	suite.noAuthListener.Close() //nolint: errcheck
+ 	suite.authListener.Close()   //nolint: errcheck

@@ -73,6 +73,10 @@ type Inbound struct {
 	// Older snapshots omit this field.
 	PreserveClientTraffic *bool `json:"preserveClientTraffic,omitempty" form:"preserveClientTraffic" gorm:"not null;default:false"` // Keep client usage during scheduled inbound resets
 
+	// The local panel alone allocates this loopback port. Ordinary inbound
+	// saves and node imports must never overwrite the reservation.
+	MtprotoClientEgressPort *int `json:"-" form:"-" gorm:"->;uniqueIndex:idx_inbounds_mtproto_client_egress_port,where:mtproto_client_egress_port IS NOT NULL"`
+
 	// Xray configuration fields
 	Listen            string   `json:"listen" form:"listen"`
 	Port              int      `json:"port" form:"port" validate:"gte=0,lte=65535" example:"443"`

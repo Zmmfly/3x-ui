@@ -154,6 +154,12 @@ func initModels() error {
 	if err := migrateInboundPreserveClientTrafficColumn(db); err != nil {
 		return err
 	}
+	m := db.Migrator()
+	if m.HasTable(&model.Inbound{}) && !m.HasColumn(&model.Inbound{}, "mtproto_client_egress_port") {
+		if err := m.AddColumn(&model.Inbound{}, "MtprotoClientEgressPort"); err != nil {
+			return err
+		}
+	}
 	models := allModels()
 	for _, mdl := range models {
 		if IsPostgres() && postgresModelSettled(mdl) {

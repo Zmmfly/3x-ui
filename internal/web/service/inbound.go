@@ -2357,6 +2357,12 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		if err := tx.Save(oldInbound).Error; err != nil {
 			return err
 		}
+		if running.Protocol == model.MTProto && oldInbound.Protocol != model.MTProto && running.MtprotoClientEgressPort != nil {
+			if err := tx.Table("inbounds").Where("id = ?", oldInbound.Id).UpdateColumn("mtproto_client_egress_port", nil).Error; err != nil {
+				return err
+			}
+			oldInbound.MtprotoClientEgressPort = nil
+		}
 		// A master's running fallback was built from this child's listen, port and PROXY flag;
 		// re-adding only the child would leave the master pointing at the old ones.
 		if fallbackTargetChanged(&running, oldInbound) {

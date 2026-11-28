@@ -74,6 +74,13 @@ xray-e2e: dist-stub ## Real-core tests against the xray-core pinned in go.mod
 	go build -o $(XRAY_E2E_BIN) github.com/xtls/xray-core/main
 	XRAY_E2E_BINARY=$(XRAY_E2E_BIN) go test -count=1 -timeout 20m -v $(XRAY_E2E_PKGS)
 
+.PHONY: mtproto-e2e
+MTG_E2E_BIN = $(CURDIR)/.cache/mtproto-e2e/mtg$(shell go env GOEXE)
+mtproto-e2e: dist-stub ## Test per-client MTProto routing with the packaged sidecar
+	scripts/build-mtg.sh "$(shell go env GOOS)" "$(shell go env GOARCH)" "$(MTG_E2E_BIN)"
+	go build -o "$(XRAY_E2E_BIN)" github.com/xtls/xray-core/main
+	MTG_E2E_BINARY="$(MTG_E2E_BIN)" XRAY_E2E_BINARY="$(XRAY_E2E_BIN)" go test -count=1 -run '^TestMTProtoClientEgress$$' -v ./internal/web/service
+
 .PHONY: test-fe
 test-fe: ## Frontend tests (vitest)
 	cd $(FRONTEND) && npm test

@@ -69,7 +69,7 @@ func TestCompiledPoolAndClashNodeUseIndependentUpstreams(t *testing.T) {
 	if err := save(); err != nil {
 		t.Fatal(err)
 	}
-	cfg, plan, err := (&XrayService{}).compiledXrayConfig()
+	cfg, plan, err := (&XrayService{}).compiledXrayConfig(false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -191,6 +191,19 @@ master default to an exit also requires every enabled node with an enabled manag
 inbound to support this capability. Clients with neither assignment continue using
 the node's routing template.
 
+### MTProto and AmneziaWG accounts
+
+MTProto accounts can share one public port and still use different exits. The
+panel selects the exit for each authenticated FakeTLS secret. Changing a binding
+or the default applies to new connections. Unbound accounts can keep their
+existing direct Telegram sponsor connection. If a selected proxy cannot report
+the final TCP address and port required by the sponsor handshake, that account
+uses the ordinary Telegram data center through its selected exit.
+
+AmneziaWG peers can select an exit with either the embedded or Linux kernel
+backend. In kernel mode, IPv4 peers without an individual or default exit use
+the host's NAT. IPv6 traffic and peers with a selected exit use Xray.
+
 ## Routing rules
 
 **Routing rules** decide which outbound (or balancer) each connection uses. Each

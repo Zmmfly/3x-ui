@@ -20,6 +20,7 @@ ARG TARGETVARIANT
 RUN apk --no-cache --update add \
   build-base \
   gcc \
+  git \
   curl \
   unzip
 

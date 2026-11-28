@@ -1672,7 +1672,7 @@ func logEntryContains(line string, suffixes []string) bool {
 }
 
 func (s *ServerService) GetConfigJson() (any, error) {
-	config, err := s.xrayService.GetXrayConfig()
+	config, err := s.xrayService.getXrayConfig(true)
 	if err != nil {
 		return nil, err
 	}

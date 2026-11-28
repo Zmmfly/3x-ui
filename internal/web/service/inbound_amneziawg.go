@@ -374,15 +374,15 @@ type portConflictContext struct {
 // run -- this panel for nil, else that node -- plus this panel's own port.
 func (s *InboundService) loadPortConflictContext(db *gorm.DB, nodeID *int) (portConflictContext, error) {
 	var ctx portConflictContext
-	q := db.Model(model.Inbound{}).Where("enable = ?", true)
+	q := db.Model(model.Inbound{})
 	if nodeID != nil {
 		ctx.onNode = true
-		q = q.Where("node_id = ?", *nodeID)
+		q = q.Where("node_id = ? AND enable = ?", *nodeID, true)
 	} else {
 		if webPort, err := (&SettingService{}).GetListenPort(); err == nil {
 			ctx.webPort = webPort
 		}
-		q = q.Where("node_id IS NULL")
+		q = q.Where("node_id IS NULL AND (enable = ? OR mtproto_client_egress_port IS NOT NULL)", true)
 	}
 	err := q.Find(&ctx.inbounds).Error
 	return ctx, err
@@ -430,6 +430,12 @@ func (s *InboundService) checkForwardedPortsConflict(ctx portConflictContext, fo
 		return fmt.Sprintf("the panel's own port (%d)", ctx.webPort)
 	}
 	for _, ib := range ctx.inbounds {
+		if !ctx.onNode && ib.MtprotoClientEgressPort != nil && amneziawg.ForwardedPortsInclude(forwardedPorts, *ib.MtprotoClientEgressPort) {
+			return fmt.Sprintf("inbound '%s' (#%d)'s MTProto relay port (%d)", ib.Tag, ib.Id, *ib.MtprotoClientEgressPort)
+		}
+		if !ib.Enable && ib.MtprotoClientEgressPort != nil {
+			continue
+		}
 		if amneziawg.ForwardedPortsInclude(forwardedPorts, ib.Port) {
 			name := ib.Remark
 			if name == "" {

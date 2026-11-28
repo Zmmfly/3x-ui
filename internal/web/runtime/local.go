@@ -26,6 +26,8 @@ type LocalDeps struct {
 	APIPort          func() int
 	SetNeedRestart   func()
 	RequestReconcile func()
+	// ApplyMtprotoInstance reads the committed row and panel egress bindings.
+	ApplyMtprotoInstance func(id int) error
 	// InboundApplied and InboundRemoved report what an op changed in the running core,
 	// so the config snapshot a reconcile diffs against stays true.
 	InboundApplied func(*xray.InboundConfig)
@@ -86,11 +88,7 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 		return l.reconcileSOCKS5Accounts()
 	}
 	if ib.Protocol == model.MTProto {
-		inst, ok := mtproto.InstanceFromInbound(ib)
-		if !ok {
-			return nil
-		}
-		return mtproto.GetManager().Ensure(inst)
+		return l.applyMtproto(ib)
 	}
 	if ib.Protocol == model.AmneziaWG {
 		inst, ok := amneziawg.InstanceFromInbound(ib)
@@ -152,6 +150,9 @@ func (l *Local) CheckAddInbound(ib *model.Inbound) error {
 func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
 	if ib.Protocol == model.MTProto {
 		mtproto.GetManager().Remove(ib.Id)
+		if l.deps.RequestReconcile != nil {
+			l.deps.RequestReconcile()
+		}
 		return nil
 	}
 	if ib.Protocol == model.AmneziaWG {
@@ -205,7 +206,7 @@ func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) 
 // different protocol.
 func (l *Local) updateMtprotoInbound(ctx context.Context, oldIb, newIb *model.Inbound) error {
 	if oldIb.Protocol == model.MTProto && newIb.Protocol != model.MTProto {
-		mtproto.GetManager().Remove(oldIb.Id)
+		_ = l.DelInbound(ctx, oldIb)
 		if !newIb.Enable {
 			return nil
 		}
@@ -215,12 +216,21 @@ func (l *Local) updateMtprotoInbound(ctx context.Context, oldIb, newIb *model.In
 		_ = l.DelInbound(ctx, oldIb)
 	}
 	if !newIb.Enable {
-		mtproto.GetManager().Remove(newIb.Id)
-		return nil
+		return l.DelInbound(ctx, newIb)
 	}
-	inst, ok := mtproto.InstanceFromInbound(newIb)
+	return l.applyMtproto(newIb)
+}
+
+func (l *Local) applyMtproto(ib *model.Inbound) error {
+	if l.deps.RequestReconcile != nil {
+		l.deps.RequestReconcile()
+	}
+	if l.deps.ApplyMtprotoInstance != nil {
+		return l.deps.ApplyMtprotoInstance(ib.Id)
+	}
+	inst, ok := mtproto.InstanceFromInbound(ib)
 	if !ok {
-		mtproto.GetManager().Remove(newIb.Id)
+		mtproto.GetManager().Remove(ib.Id)
 		return nil
 	}
 	return mtproto.GetManager().Ensure(inst)

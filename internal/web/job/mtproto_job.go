@@ -23,29 +23,42 @@ func NewMtprotoJob() *MtprotoJob {
 // Run reconciles desired mtproto inbounds with running mtg processes and records
 // per-client traffic deltas and online status.
 func (j *MtprotoJob) Run() {
-	desired, err := j.inboundService.DesiredMtprotoInstances()
+	desired, err := j.inboundService.ReconcileMtprotoInstances()
 	if err != nil {
 		logger.Warning("mtproto job: get desired instances failed:", err)
-		return
-	}
-
-	routedTags := make(map[string]bool)
-	activeTags := make([]string, 0, len(desired))
-	for _, inst := range desired {
-		activeTags = append(activeTags, inst.Tag)
-		if inst.RouteThroughXray {
-			routedTags[inst.Tag] = true
+		if len(desired) == 0 {
+			return
 		}
 	}
 
-	mgr := mtproto.GetManager()
-	mgr.Reconcile(desired)
+	deltas, onlineEmails := mtproto.GetManager().CollectTraffic()
+	traffics, clientTraffics := mtprotoTraffic(desired, deltas)
+	if len(traffics) > 0 || len(clientTraffics) > 0 {
+		if _, _, err := j.inboundService.AddTraffic(traffics, clientTraffics); err != nil {
+			logger.Warning("mtproto job: add traffic failed:", err)
+		}
+	}
+	activeTags := make([]string, 0, len(desired))
+	for _, inst := range desired {
+		activeTags = append(activeTags, inst.Tag)
+	}
+	j.inboundService.RefreshLocalOnlineClients(onlineEmails, activeTags)
+}
 
-	deltas, onlineEmails := mgr.CollectTraffic()
-
-	// A routed inbound's total is already metered through the Xray bridge by
-	// xray_traffic_job, so only non-routed inbounds are rolled up here; per-client
-	// deltas are always kept, since the bridge cannot tell mtproto users apart.
+func mtprotoTraffic(desired []mtproto.Instance, deltas []mtproto.Traffic) ([]*xray.Traffic, []*xray.ClientTraffic) {
+	// Xray meters only traffic that actually crosses its relay. Native
+	// accounts on the same listener use mtg's counters for the inbound total.
+	// The per-secret quota always uses mtg's authenticated user counters.
+	routed := make(map[string]map[string]bool)
+	for _, inst := range desired {
+		if inst.RouteThroughXray {
+			direct := make(map[string]bool, len(inst.DirectSecrets))
+			for _, email := range inst.DirectSecrets {
+				direct[email] = true
+			}
+			routed[inst.Tag] = direct
+		}
+	}
 	clientTraffics := make([]*xray.ClientTraffic, 0, len(deltas))
 	inboundUp := make(map[string]int64)
 	inboundDown := make(map[string]int64)
@@ -55,7 +68,7 @@ func (j *MtprotoJob) Run() {
 			Up:    d.Up,
 			Down:  d.Down,
 		})
-		if !routedTags[d.Tag] {
+		if direct, usesBridge := routed[d.Tag]; !usesBridge || direct[d.Email] {
 			inboundUp[d.Tag] += d.Up
 			inboundDown[d.Tag] += d.Down
 		}
@@ -70,12 +83,5 @@ func (j *MtprotoJob) Run() {
 			Down:      inboundDown[tag],
 		})
 	}
-
-	if len(traffics) > 0 || len(clientTraffics) > 0 {
-		if _, _, err := j.inboundService.AddTraffic(traffics, clientTraffics); err != nil {
-			logger.Warning("mtproto job: add traffic failed:", err)
-		}
-	}
-
-	j.inboundService.RefreshLocalOnlineClients(onlineEmails, activeTags)
+	return traffics, clientTraffics
 }

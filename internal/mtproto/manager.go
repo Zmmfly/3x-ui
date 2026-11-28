@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -73,6 +74,14 @@ type Instance struct {
 	// the egress obeys the core's routing rules instead of going out directly.
 	RouteThroughXray bool
 	XrayRoutePort    int
+	// ClientEgress selects the authenticated bridge when a panel egress binding applies.
+	ClientEgress bool
+	// NativeControl keeps the sidecar's metadata downloads on their original path.
+	NativeControl bool
+	// DirectSecrets retain native TCP for accounts without an assigned egress.
+	DirectSecrets []string
+	// InheritedSecrets have no selected account or panel default egress.
+	InheritedSecrets []string
 }
 
 func (inst Instance) bindTo() string {
@@ -99,6 +108,8 @@ func (inst Instance) structuralFingerprint() string {
 		strconv.Itoa(inst.ThrottleMaxConnections),
 		strconv.Itoa(inst.PendingHandshakesMaxPerIP),
 		strconv.FormatBool(inst.RouteThroughXray),
+		strconv.FormatBool(inst.ClientEgress),
+		strconv.FormatBool(inst.NativeControl),
 		strconv.Itoa(inst.XrayRoutePort),
 		inst.PublicIPv4,
 		inst.PublicIPv6,
@@ -117,6 +128,12 @@ func (inst Instance) secretsFingerprint() string {
 		pairs = append(pairs, fmt.Sprintf("%s=%s;tag=%s;q=%d;exp=%d", e.Name, e.Secret, e.AdTag, e.QuotaBytes, e.ExpiresUnix))
 	}
 	slices.Sort(pairs)
+	native := slices.Clone(inst.DirectSecrets)
+	slices.Sort(native)
+	// Length framing keeps names containing delimiters distinct.
+	for _, name := range native {
+		pairs = append(pairs, strconv.Itoa(len(name))+":"+name)
+	}
 	return strings.Join(pairs, "|")
 }
 
@@ -579,13 +596,28 @@ func renderConfig(inst Instance, apiPort int, apiToken string) string {
 	// loopback SOCKS bridge the panel injects into the running Xray config. mtg
 	// only supports SOCKS5 upstreams, which is exactly what the bridge exposes.
 	if inst.RouteThroughXray && inst.XrayRoutePort > 0 {
-		fmt.Fprintf(&b, "\n[network]\nproxies = [\"socks5://127.0.0.1:%d\"]\n", inst.XrayRoutePort)
+		upstream := url.URL{Scheme: "socks5", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(inst.XrayRoutePort))}
+		if inst.ClientEgress {
+			// Stock mtg refuses this scheme rather than silently dropping the authenticated identity.
+			upstream.Scheme = "socks5+secret"
+			upstream.User = url.UserPassword(relayControlUser, RelayPassword(inst.Id))
+			if inst.NativeControl {
+				upstream.RawQuery = "native-control=true"
+			}
+		}
+		fmt.Fprintf(&b, "\n[network]\nproxies = [%q]\n", upstream.String())
 	}
 	if inst.ThrottleMaxConnections > 0 {
 		fmt.Fprintf(&b, "\n[throttle]\nmax-connections = %d\n", inst.ThrottleMaxConnections)
 	}
 	if inst.PendingHandshakesMaxPerIP > 0 {
 		fmt.Fprintf(&b, "\n[defense.pending-handshakes]\nmax-per-ip = %d\n", inst.PendingHandshakesMaxPerIP)
+	}
+	if inst.ClientEgress && len(inst.DirectSecrets) != 0 {
+		b.WriteString("\n[native-egress]\n")
+		for _, name := range inst.DirectSecrets {
+			fmt.Fprintf(&b, "%q = true\n", name)
+		}
 	}
 	// Only clients present in [secrets] may appear here: mtg rejects a config
 	// whose [secret-ad-tags] names an unknown secret, so a disabled client's
@@ -691,24 +723,27 @@ func authorize(req *http.Request, token string) {
 	}
 }
 
-// applySecrets pushes the desired secret set and advertising tags to a running
-// mtg-multi through its management API (PUT /secrets on the same loopback port
-// that serves /stats), so a client add, removal, re-key, or ad-tag change is
-// applied in place. mtg keeps every connection whose secret is unchanged and
-// closes only the removed or re-keyed ones. It returns true only on a 200: an
-// older binary without the endpoint (404), a refused connection, or any other
-// status yields false, so the caller falls back to a full restart.
+// applySecrets hot-applies the TOML just written by ensureLocked when it
+// includes account routing. The legacy management API accepts a JSON body
+// with credentials, limits and advertising tags.
 func applySecrets(port int, token string, inst Instance) bool {
-	body, err := json.Marshal(secretsPayload(inst))
-	if err != nil {
-		return false
+	method, path := http.MethodPost, "/reload"
+	var body io.Reader
+	if !inst.ClientEgress {
+		data, err := json.Marshal(secretsPayload(inst))
+		if err != nil {
+			return false
+		}
+		method, path, body = http.MethodPut, "/secrets", bytes.NewReader(data)
 	}
 	client := http.Client{Timeout: 3 * time.Second}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/secrets", port), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), body)
 	if err != nil {
 		return false
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	authorize(req, token)
 	resp, err := client.Do(req)
 	if err != nil {

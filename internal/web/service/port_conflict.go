@@ -276,6 +276,19 @@ func (s *InboundService) checkPortConflict(inbound *model.Inbound, ignoreId int)
 func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*portConflictDetail, error) {
 	newBits := inboundTransports(inbound.Protocol, inbound.StreamSettings, inbound.Settings)
 
+	if inbound.NodeID == nil {
+		if newBits&transportTCP != 0 && listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
+			if hit, err := mtprotoClientPortOwner(db, inbound.Port); err != nil || hit != nil {
+				return hit, err
+			}
+		}
+		if mtprotoRoutesThroughXray(inbound) {
+			if hit, err := mtprotoClientPortOwner(db, parseRouteXrayPort(inbound.Settings)); err != nil || hit != nil {
+				return hit, err
+			}
+		}
+	}
+
 	// The internal Xray API inbound (tag "api", loopback TCP) isn't a DB row,
 	// so a local user inbound reusing its port would leave Xray binding the
 	// port twice (#5304). Nodes run their own Xray, so this only applies to
@@ -405,6 +418,15 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 	return nil, nil
 }
 
+func mtprotoClientPortOwner(db *gorm.DB, port int) (*portConflictDetail, error) {
+	var row model.Inbound
+	found := db.Select("id, remark, tag").Where("mtproto_client_egress_port = ? AND node_id IS NULL AND protocol = ?", port, model.MTProto).Limit(1).Find(&row)
+	if found.Error != nil || found.RowsAffected == 0 {
+		return nil, found.Error
+	}
+	return &portConflictDetail{InboundID: row.Id, Remark: row.Remark, Tag: row.Tag, Listen: "127.0.0.1", Port: port, Transports: transportTCP}, nil
+}
+
 // amneziawgForwardedPortOwner names the AmneziaWG row on the same host whose peer
 // forwards inbound's port -- a bind on every interface that only the AWG side checked.
 func amneziawgForwardedPortOwner(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*portConflictDetail, error) {
@@ -525,6 +547,9 @@ func amneziawgnetSocksSelfConflict(inbound *model.Inbound, id int) string {
 // does id's own derived relay port collide with some other inbound's port.
 func checkAmneziawgnetSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
 	relayPort := amneziawgnet.SOCKSPortForInbound(id)
+	if hit, err := mtprotoClientPortOwner(db, relayPort); err != nil || hit != nil {
+		return hit, err
+	}
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("port = ? AND node_id IS NULL AND id != ?", relayPort, id).
@@ -630,6 +655,9 @@ func tuicSocksSelfConflict(inbound *model.Inbound, id int) string {
 
 func checkTuicSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
 	relayPort := tuic.SOCKSPortForInbound(id)
+	if hit, err := mtprotoClientPortOwner(db, relayPort); err != nil || hit != nil {
+		return hit, err
+	}
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("port = ? AND node_id IS NULL AND id != ?", relayPort, id).

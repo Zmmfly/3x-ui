@@ -10,6 +10,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -59,9 +60,13 @@ func validateStoredClientEgressRouter() error {
 
 func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound, templateRouting []byte) error {
 	var inboundTags []string
+	mtprotoTags := make(map[string]bool)
 	for _, ib := range inbounds {
 		if ib.Enable && ib.NodeID == nil && ib.Tag != "" {
 			inboundTags = append(inboundTags, ib.Tag)
+			if ib.Protocol == model.MTProto {
+				mtprotoTags[ib.Tag] = true
+			}
 		}
 	}
 	managedRoutes, err := collectNodeClientEgress(cfg)
@@ -99,6 +104,16 @@ func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound, templateRou
 	routes = append(managedRoutes, routes...)
 	if len(routes) == 0 {
 		return nil
+	}
+
+	// The sidecar uses bounded SOCKS usernames for long or reserved identities.
+	// Both locally bound and controller-managed streams authenticate with them.
+	for _, route := range routes {
+		if mtprotoTags[route.inbound] {
+			for i, email := range route.users {
+				route.users[i] = mtproto.RelayUsername(email)
+			}
+		}
 	}
 
 	if err := checkClientEgressRouter(templateRouting); err != nil {

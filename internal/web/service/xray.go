@@ -18,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
@@ -171,7 +172,7 @@ func RemoveIndex(s []any, index int) []any {
 }
 
 // buildXrayConfig merges the panel's template, subscriptions and managed routes.
-func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
+func (s *XrayService) buildXrayConfig(preview bool) (*xray.Config, error) {
 	templateConfig, err := s.settingService.GetXrayConfigTemplate()
 	if err != nil {
 		return nil, err
@@ -477,6 +478,12 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 		return nil, err
 	}
 
+	// Build each MTProto inbound's fallback before client/default egress rules
+	// are projected, so an account can select its own exit on the same listener.
+	if err := s.injectMtprotoEgresses(xrayConfig, inbounds, preview); err != nil {
+		return nil, err
+	}
+
 	// Restores each opted-in peer's own distinct public IPv6 source identity
 	// for its outbound connections — a peer that has an IPv6 address in its
 	// AllowedIPs, on an inbound with IPv6Enabled, gets its own freedom
@@ -491,19 +498,6 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 	// traffic. An explicit client exit or panel default also applies to IPv6.
 	if err := injectClientEgress(xrayConfig, inbounds, templateRouting); err != nil {
 		return nil, err
-	}
-
-	// Route opted-in local mtproto inbounds through the core's router. Each one
-	// gets a loopback SOCKS bridge — tagged with the inbound's own tag so it is
-	// matchable in routing rules — that its mtg sidecar dials Telegram through.
-	// Done after the subscription merge so a selected subscription outbound (or
-	// balancer) is a valid rule target.
-	for i := range inbounds {
-		inbound := inbounds[i]
-		if inbound.Protocol != model.MTProto || !inbound.Enable || inbound.NodeID != nil {
-			continue
-		}
-		injectMtprotoEgress(xrayConfig, inbound)
 	}
 
 	// Wire the panel's own HTTP traffic through the configured outbound, after
@@ -739,29 +733,69 @@ func routingTagIsBalancer(routing map[string]any, tag string) bool {
 // TCP connections, so UDP is left off (matching the panel egress bridge).
 const mtprotoEgressSocksSettings = `{"auth":"noauth","udp":false}`
 
-// injectMtprotoEgress wires one routed mtproto inbound into the generated
-// config after any selected outbound resolves in the final target set. Invalid
-// selected targets or routing data skip the entire injection; without a selected
-// outbound, the bridge retains default-route behavior. Generated state remains
-// hot-appliable, leaves the stored template untouched, and never forces a full
-// Xray restart. Mirrors injectPanelEgress.
-func injectMtprotoEgress(cfg *xray.Config, inbound *model.Inbound) {
+// Only active native instances need a bridge. mtg retains its own quota and
+// traffic counters, so the authenticated bridge uses a non-billing Xray level.
+func (s *XrayService) injectMtprotoEgresses(cfg *xray.Config, inbounds []*model.Inbound, preview bool) error {
+	instances, err := s.inboundService.desiredMtprotoInstances(inbounds)
+	if err != nil {
+		return err
+	}
+	byID := make(map[int]*model.Inbound, len(instances))
+	for _, ib := range inbounds {
+		if ib.Protocol == model.MTProto && ib.NodeID == nil && ib.Enable {
+			byID[ib.Id] = ib
+		}
+	}
+	var level uint32
+	for _, inst := range instances {
+		if !inst.RouteThroughXray {
+			continue
+		}
+		if inst.ClientEgress && level == 0 {
+			if level, err = sidecarRelayPolicyLevel(cfg); err != nil {
+				return fmt.Errorf("MTProto relay user policy: %w", err)
+			}
+		}
+		if err := addMtprotoEgress(cfg, byID[inst.Id], &inst, level, preview); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func addMtprotoEgress(cfg *xray.Config, inbound *model.Inbound, inst *mtproto.Instance, level uint32, preview bool) error {
 	var parsed struct {
 		RouteThroughXray bool   `json:"routeThroughXray"`
 		RouteXrayPort    int    `json:"routeXrayPort"`
 		OutboundTag      string `json:"outboundTag"`
 	}
 	if err := json.Unmarshal([]byte(inbound.Settings), &parsed); err != nil {
-		return
+		return nil
+	}
+	settings := []byte(mtprotoEgressSocksSettings)
+	managed := inst != nil && inst.ClientEgress
+	if managed {
+		if !parsed.RouteThroughXray {
+			parsed.OutboundTag = "" // The old native path ignored a stored, inactive selection.
+		}
+		parsed.RouteThroughXray = true
+		parsed.RouteXrayPort = inst.XrayRoutePort
+		var err error
+		if settings, err = inst.RelaySettings(level, preview); err != nil {
+			return err
+		}
 	}
 	if !parsed.RouteThroughXray || parsed.RouteXrayPort <= 0 || inbound.Tag == "" {
-		return
+		return nil
 	}
 	tag := inbound.Tag
 	for i := range cfg.InboundConfigs {
 		if cfg.InboundConfigs[i].Tag == tag {
+			if managed {
+				return fmt.Errorf("MTProto bridge tag %q is already in use", tag)
+			}
 			logger.Warning("mtproto egress: inbound tag [", tag, "] already present in generated config, skipping bridge")
-			return
+			return nil
 		}
 	}
 
@@ -769,18 +803,45 @@ func injectMtprotoEgress(cfg *xray.Config, inbound *model.Inbound) {
 		routing := map[string]any{}
 		if len(cfg.RouterConfig) > 0 {
 			if err := json.Unmarshal(cfg.RouterConfig, &routing); err != nil {
+				if managed {
+					return err
+				}
 				logger.Warning("mtproto egress: routing section is unparsable, skipping injection:", err)
-				return
+				return nil
 			}
 		}
+		if routing == nil {
+			routing = make(map[string]any)
+		}
 		if !routingTargetExists(routing, cfg.OutboundConfigs, parsed.OutboundTag) {
-			logger.Warning("mtproto egress: target tag [", parsed.OutboundTag, "] not found, skipping injection")
-			return
+			if !managed {
+				logger.Warning("mtproto egress: target tag [", parsed.OutboundTag, "] not found, skipping injection")
+				return nil
+			}
+			// A removed fallback must not take selected accounts offline or send
+			// inheriting accounts through the template's first outbound.
+			var outbounds []json.RawMessage
+			if len(cfg.OutboundConfigs) > 0 {
+				if err := json.Unmarshal(cfg.OutboundConfigs, &outbounds); err != nil {
+					return err
+				}
+			}
+			block, err := json.Marshal(map[string]string{"tag": parsed.OutboundTag, "protocol": "blackhole"})
+			if err != nil {
+				return err
+			}
+			cfg.OutboundConfigs, err = json.Marshal(append(outbounds, block))
+			if err != nil {
+				return err
+			}
 		}
 		rules, _ := routing["rules"].([]any)
 		rule := map[string]any{
 			"type":       "field",
 			"inboundTag": []any{tag},
+		}
+		if managed {
+			rule["user"] = inst.FallbackUsers()
 		}
 		if routingTagIsBalancer(routing, parsed.OutboundTag) {
 			rule["balancerTag"] = parsed.OutboundTag
@@ -791,7 +852,7 @@ func injectMtprotoEgress(cfg *xray.Config, inbound *model.Inbound) {
 		newRouting, err := json.Marshal(routing)
 		if err != nil {
 			logger.Warning("mtproto egress: failed to rebuild routing section, skipping injection:", err)
-			return
+			return nil
 		}
 		cfg.RouterConfig = json_util.RawMessage(newRouting)
 	}
@@ -800,9 +861,10 @@ func injectMtprotoEgress(cfg *xray.Config, inbound *model.Inbound) {
 		Listen:   json_util.RawMessage(`"127.0.0.1"`),
 		Port:     parsed.RouteXrayPort,
 		Protocol: "socks",
-		Settings: json_util.RawMessage(mtprotoEgressSocksSettings),
+		Settings: json_util.RawMessage(settings),
 		Tag:      tag,
 	})
+	return nil
 }
 
 // Peers resolve DNS inside the tunnel, so domain rules match only via sniffing; routeOnly
@@ -929,7 +991,7 @@ func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
 		}
 		if !policyReady {
 			var err error
-			userLevel, err = tuicRelayPolicyLevel(cfg)
+			userLevel, err = sidecarRelayPolicyLevel(cfg)
 			if err != nil {
 				return fmt.Errorf("tuic relay: policy: %w", err)
 			}
@@ -956,9 +1018,9 @@ func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
 	return nil
 }
 
-// Relay authentication carries routing identity; native TUIC owns client accounting and source IPs.
+// The originating sidecar or managed node accounts for its clients and source IPs.
 // Copy session limits from level 0, but disable Xray's duplicate traffic and loopback online stats.
-func tuicRelayPolicyLevel(cfg *xray.Config) (uint32, error) {
+func sidecarRelayPolicyLevel(cfg *xray.Config) (uint32, error) {
 	var policy map[string]json.RawMessage
 	if len(cfg.Policy) > 0 {
 		if err := json.Unmarshal(cfg.Policy, &policy); err != nil {
@@ -1063,7 +1125,7 @@ func amneziawgV6EgressSettings() map[string]any {
 // mergeSubscriptionOutbounds's unmarshal-append-remarshal pattern for
 // cfg.OutboundConfigs. Synthetic rules are prepended ahead of whatever's
 // already in the routing rules array, the same pattern injectNodeEgresses/
-// injectMtprotoEgress already use for their own always-must-win infra
+// injectMtprotoEgresses already use for their own always-must-win infra
 // rules — this never touches the admin's own saved Routing-page rule
 // order.
 func injectAmneziawgV6Egress(cfg *xray.Config, inbounds []*model.Inbound) {
@@ -1579,7 +1641,7 @@ func (s *XrayService) RestartXray(isForce bool) (result error) {
 	}
 	isManuallyStopped.Store(false)
 
-	xrayConfig, plan, err := s.compiledXrayConfig()
+	xrayConfig, plan, err := s.compiledXrayConfig(false)
 	process := currentXrayProcess()
 	var previousConfig *xray.Config
 	if err == nil && process != nil && process.IsRunning() && nativeOutbounds.Replaces(plan) {
@@ -1939,6 +2001,7 @@ func (s *XrayService) SetToNeedReconcile() { isNeedXrayReconcile.Store(true) }
 // ReconcileNow applies a change at once instead of at the 30 s tick. A core that is
 // down only stays flagged: starting it is the tick's job.
 func (s *XrayService) ReconcileNow() {
+	_ = s.inboundService.ReconcileRunningMtprotoEgress()
 	s.SetToNeedReconcile()
 	if s.IsXrayRunning() {
 		s.ApplyPendingRestart()
