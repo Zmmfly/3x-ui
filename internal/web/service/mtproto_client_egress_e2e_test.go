@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -9,11 +10,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
+	"github.com/mhsanaei/3x-ui/v3/internal/mtproto/testwire"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -60,7 +63,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 		outbounds = append(outbounds, map[string]any{
 			"protocol": "http", "tag": exit,
 			"settings": map[string]any{"servers": []any{map[string]any{
-				"address": "127.0.0.1", "port": startMTProtoTestExit(t, exit),
+				"address": "127.0.0.1", "port": testwire.StartExit(t, exit),
 			}}},
 		})
 	}
@@ -181,8 +184,8 @@ func TestMTProtoClientEgress(t *testing.T) {
 		var err error
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
-			got, err = mtprotoTestRequest(addr, client.Secret)
-			if !mtprotoTestNotListening(err) {
+			got, err = testwire.Request(addr, client.Secret)
+			if !errors.Is(err, syscall.ECONNREFUSED) {
 				break
 			}
 			time.Sleep(30 * time.Millisecond)
@@ -220,7 +223,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 	checkRoute(users[1], "east")
 	checkRoute(users[0], "west")
 	checkRoute(users[2], "east")
-	if _, err := mtprotoTestRequest(addr, oldSecret); err == nil {
+	if _, err := testwire.Request(addr, oldSecret); err == nil {
 		t.Fatal("reloaded MTProto sidecar admitted the replaced client secret")
 	}
 	traffic, _ := manager.CollectTraffic()
@@ -241,7 +244,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 	}
 	update(users[2].Email, map[string]any{"totalGB": 1})
 	applySidecar()
-	if _, err := mtprotoTestRequest(addr, users[2].Secret); err == nil {
+	if _, err := testwire.Request(addr, users[2].Secret); err == nil {
 		t.Fatal("native MTProto quota accepted traffic after the allowance was exhausted")
 	}
 	checkRoute(users[0], "west")

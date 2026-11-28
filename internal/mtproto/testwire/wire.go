@@ -1,4 +1,5 @@
-package service
+// Package testwire provides a loopback Telegram DC and client for MTProto integration tests.
+package testwire
 
 import (
 	"bytes"
@@ -17,16 +18,17 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
 )
 
-func mtprotoTestNotListening(err error) bool { return errors.Is(err, syscall.ECONNREFUSED) }
+// ErrNoReply follows an authenticated FakeTLS handshake and a sent req_pq_multi.
+var ErrNoReply = errors.New("reading MTProto resPQ")
 
-func mtprotoTestRequest(addr, secret string) (string, error) {
+// Request sends req_pq_multi and returns the DC marker from the matching resPQ response.
+func Request(addr, secret string) (string, error) {
 	decoded, err := hex.DecodeString(secret)
 	if err != nil || len(decoded) <= 17 || decoded[0] != 0xee {
 		return "", fmt.Errorf("invalid FakeTLS fixture secret")
@@ -40,26 +42,26 @@ func mtprotoTestRequest(addr, secret string) (string, error) {
 		return "", err
 	}
 	key := decoded[1:17]
-	if err := mtprotoTestHello(conn, string(decoded[17:]), key); err != nil {
+	if err := hello(conn, string(decoded[17:]), key); err != nil {
 		return "", fmt.Errorf("FakeTLS handshake: %w", err)
 	}
-	records := &mtprotoTestRecords{wire: conn}
-	stream, err := mtprotoTestObfuscate(records, key, true)
+	records := &recordStream{wire: conn}
+	stream, err := obfuscate(records, key, true)
 	if err != nil {
 		return "", err
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
-	request := binary.LittleEndian.AppendUint32(nil, mtprotoTestReqPQ)
+	request := binary.LittleEndian.AppendUint32(nil, reqPQ)
 	request = append(request, nonce[:]...)
-	if err := mtprotoTestWriteMessage(stream, request, false); err != nil {
+	if err := writeMessage(stream, request, false); err != nil {
 		return "", err
 	}
-	response, err := mtprotoTestReadMessage(stream)
+	response, err := readMessage(stream)
 	if err != nil {
-		return "", fmt.Errorf("reading resPQ: %w", err)
+		return "", fmt.Errorf("%w: %w", ErrNoReply, err)
 	}
-	if len(response) < 36 || binary.LittleEndian.Uint32(response) != mtprotoTestResPQ || !bytes.Equal(response[4:20], nonce[:]) {
+	if len(response) < 36 || binary.LittleEndian.Uint32(response) != resPQ || !bytes.Equal(response[4:20], nonce[:]) {
 		return "", errors.New("DC returned an invalid resPQ or the wrong client nonce")
 	}
 	return strings.TrimRight(string(response[20:36]), "\x00"), nil
@@ -67,12 +69,12 @@ func mtprotoTestRequest(addr, secret string) (string, error) {
 
 // Use a TLS library to create the actual ClientHello. MTProxy authenticates
 // the full record with its random field zeroed and the little-endian timestamp.
-func mtprotoTestHello(conn net.Conn, host string, key []byte) error {
+func hello(conn net.Conn, host string, key []byte) error {
 	client := utls.UClient(conn, &utls.Config{ServerName: host}, utls.HelloChrome_106_Shuffle)
 	if err := client.BuildHandshakeState(); err != nil {
 		return err
 	}
-	hello := mtprotoTestRecord(0x16, 1, client.HandshakeState.Hello.Raw)
+	hello := record(0x16, 1, client.HandshakeState.Hello.Raw)
 	random := hello[11:43]
 	clear(random)
 	mac := hmac.New(sha256.New, key)
@@ -84,7 +86,7 @@ func mtprotoTestHello(conn net.Conn, host string, key []byte) error {
 	}
 	var transcript []byte
 	for _, expected := range []byte{0x16, 0x14, 0x17} {
-		record, err := mtprotoTestReadRecord(conn)
+		record, err := readRecord(conn)
 		if err != nil {
 			return err
 		}
@@ -107,12 +109,12 @@ func mtprotoTestHello(conn net.Conn, host string, key []byte) error {
 	return nil
 }
 
-func mtprotoTestRecord(typ, minor byte, payload []byte) []byte {
+func record(typ, minor byte, payload []byte) []byte {
 	frame := binary.BigEndian.AppendUint16([]byte{typ, 3, minor}, uint16(len(payload)))
 	return append(frame, payload...)
 }
 
-func mtprotoTestReadRecord(r io.Reader) ([]byte, error) {
+func readRecord(r io.Reader) ([]byte, error) {
 	var header [5]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return nil, err
@@ -123,14 +125,14 @@ func mtprotoTestReadRecord(r io.Reader) ([]byte, error) {
 	return frame, err
 }
 
-type mtprotoTestRecords struct {
+type recordStream struct {
 	wire io.ReadWriter
 	body bytes.Reader
 }
 
-func (r *mtprotoTestRecords) Read(p []byte) (int, error) {
+func (r *recordStream) Read(p []byte) (int, error) {
 	for r.body.Len() == 0 {
-		record, err := mtprotoTestReadRecord(r.wire)
+		record, err := readRecord(r.wire)
 		if err != nil {
 			return 0, err
 		}
@@ -141,8 +143,8 @@ func (r *mtprotoTestRecords) Read(p []byte) (int, error) {
 	return r.body.Read(p)
 }
 
-func (r *mtprotoTestRecords) Write(p []byte) (int, error) {
-	if _, err := r.wire.Write(mtprotoTestRecord(0x17, 3, p)); err != nil {
+func (r *recordStream) Write(p []byte) (int, error) {
+	if _, err := r.wire.Write(record(0x17, 3, p)); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -151,7 +153,7 @@ func (r *mtprotoTestRecords) Write(p []byte) (int, error) {
 // Telegram's obfuscated2 header establishes two independent AES-CTR streams.
 // A client mixes the proxy secret into both keys. A DC receives an unkeyed
 // header sent by mtg. Only the initiator's stream consumes the 64-byte header.
-func mtprotoTestObfuscate(wire io.ReadWriter, secret []byte, initiate bool) (io.ReadWriter, error) {
+func obfuscate(wire io.ReadWriter, secret []byte, initiate bool) (io.ReadWriter, error) {
 	var header [64]byte
 	if initiate {
 		rand.Read(header[:])
@@ -195,13 +197,13 @@ func mtprotoTestObfuscate(wire io.ReadWriter, secret []byte, initiate bool) (io.
 }
 
 const (
-	mtprotoTestReqPQ = 0xbe7e8ef1
-	mtprotoTestResPQ = 0x05162463
+	reqPQ = 0xbe7e8ef1
+	resPQ = 0x05162463
 )
 
 // Unencrypted MTProto envelope inside one padded-intermediate frame. The
 // request needs no Telegram login, auth key, or access to Telegram's network.
-func mtprotoTestWriteMessage(w io.Writer, body []byte, server bool) error {
+func writeMessage(w io.Writer, body []byte, server bool) error {
 	// auth_key_id = 0, timestamp-based message_id, TL data length, TL body.
 	now := time.Now()
 	fraction := (uint64(now.Nanosecond()) << 32) / 1_000_000_000
@@ -218,7 +220,7 @@ func mtprotoTestWriteMessage(w io.Writer, body []byte, server bool) error {
 	return err
 }
 
-func mtprotoTestReadMessage(r io.Reader) ([]byte, error) {
+func readMessage(r io.Reader) ([]byte, error) {
 	var length uint32
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return nil, err
@@ -237,10 +239,13 @@ func mtprotoTestReadMessage(r io.Reader) ([]byte, error) {
 	return frame[20 : 20+n], nil
 }
 
-// Each local HTTP CONNECT exit terminates the tunnel with its own Telegram
-// DC. The exit returns its marker only after receiving a valid req_pq_multi.
-func startMTProtoTestExit(t *testing.T, marker string) int {
+// StartExit starts a loopback HTTP CONNECT proxy and Telegram DC that returns
+// marker in the server nonce of a valid req_pq_multi response.
+func StartExit(t testing.TB, marker string) int {
 	t.Helper()
+	if marker == "" || len(marker) > 16 {
+		t.Fatalf("MTProto test DC marker must fit in a 16-byte nonce: %q", marker)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, port, err := net.SplitHostPort(r.Host)
 		if err != nil || port != "443" || r.Method != http.MethodConnect {
@@ -260,17 +265,17 @@ func startMTProtoTestExit(t *testing.T, marker string) int {
 			io.Reader
 			io.Writer
 		}{tunnel.Reader, conn}
-		stream, err := mtprotoTestObfuscate(wire, nil, false)
+		stream, err := obfuscate(wire, nil, false)
 		if err != nil {
 			return
 		}
-		body, err := mtprotoTestReadMessage(stream)
-		if err != nil || len(body) != 20 || binary.LittleEndian.Uint32(body) != mtprotoTestReqPQ {
+		body, err := readMessage(stream)
+		if err != nil || len(body) != 20 || binary.LittleEndian.Uint32(body) != reqPQ {
 			return
 		}
 		// resPQ#05162463 nonce:int128 server_nonce:int128 pq:bytes
 		// server_public_key_fingerprints:Vector<long> = ResPQ.
-		reply := binary.LittleEndian.AppendUint32(nil, mtprotoTestResPQ)
+		reply := binary.LittleEndian.AppendUint32(nil, resPQ)
 		reply = append(reply, body[4:20]...)
 		var serverNonce [16]byte
 		copy(serverNonce[:], marker)
@@ -278,7 +283,7 @@ func startMTProtoTestExit(t *testing.T, marker string) int {
 		reply = append(reply, 2, 1, 67, 0) // TL bytes encoding pq = 17 * 19
 		reply = binary.LittleEndian.AppendUint32(reply, 0x1cb5c415)
 		reply = binary.LittleEndian.AppendUint32(reply, 0)
-		_ = mtprotoTestWriteMessage(stream, reply, true)
+		_ = writeMessage(stream, reply, true)
 	}))
 	t.Cleanup(server.Close)
 	return server.Listener.Addr().(*net.TCPAddr).Port

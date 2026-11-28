@@ -211,7 +211,9 @@ adopt, node down) gets one in `internal/nodee2e/node_sync_test.go`.
 `make mtproto-e2e` builds the packaged MTProto sidecar and Xray, then sends
 three authenticated Telegram clients through one listener to loopback DCs.
 CI also requires `TestMTProtoClientEgress` to pass in the real-core job with
-both `MTG_E2E_BINARY` and `XRAY_E2E_BINARY` set.
+both `MTG_E2E_BINARY` and `XRAY_E2E_BINARY` set. The node job supplies the
+same packaged sidecar to `TestMTProtoThroughManagedPanel`, which routes a
+satellite's authenticated clients through the master and restarts both panels.
 
 Common targets: `make gen` (regenerate Zod/OpenAPI), `make lint` (Go + frontend),
 `make test` (Go `-shuffle=on` + frontend), `make race`, `make build`. See `Makefile`.

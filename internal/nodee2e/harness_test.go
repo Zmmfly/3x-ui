@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -165,6 +166,26 @@ func (p *panel) stop() {
 	}
 	_ = p.cmd.Process.Kill()
 	_, _ = p.cmd.Process.Wait()
+	p.finishStop()
+}
+
+// Let the panel stop its MTProto child before restarting on the same port.
+func (p *panel) stopGracefully() {
+	if p.cmd == nil {
+		return
+	}
+	proc := p.cmd.Process
+	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		p.stop()
+		return
+	}
+	timeout := time.AfterFunc(8*time.Second, func() { _ = proc.Kill() })
+	_ = p.cmd.Wait()
+	timeout.Stop()
+	p.finishStop()
+}
+
+func (p *panel) finishStop() {
 	p.cmd = nil
 	if p.logOut != nil {
 		_ = p.logOut.Close()
