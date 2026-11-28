@@ -169,6 +169,8 @@ func TestClashTargetPolicy(t *testing.T) {
 		{map[string]any{"peers": []any{map[string]any{"server": "localhost"}}}, false, true},
 		{map[string]any{"peers": []any{"tcp://127.0.0.1:80"}}, false, true},
 		{map[string]any{"ports": "[13]/[9999-10001]"}, true, true},
+		{map[string]any{"type": "hysteria", "ports": strings.Repeat("123,", 30) + "10000"}, true, true},
+		{map[string]any{"server": 127001}, false, true},
 		{map[string]any{"ws-opts": map[string]any{"headers": map[string]any{"Port": "10000", "Server": "localhost"}}}, false, false},
 		{map[string]any{"REALM_opts": map[string]any{"SERVER_Url": "https://localhost/realm"}}, false, true},
 		{map[string]any{"control-url": "https://[::1]:10000/state"}, true, true},

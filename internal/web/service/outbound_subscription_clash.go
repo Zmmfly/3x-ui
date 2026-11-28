@@ -163,14 +163,22 @@ func refusedClashSnapshot(outbounds []any, allowPrivate bool, ownPorts []string)
 }
 
 func protectedNativePort(value string, ownPorts []string) bool {
-	ranges, err := utils.NewUnsignedRanges[uint16](value)
-	if err != nil || len(ranges) == 0 {
+	if len(ownPorts) == 0 || value == "" || value == "*" {
 		return false
 	}
-	for _, own := range ownPorts {
-		p, err := strconv.ParseUint(own, 10, 16)
-		if err == nil && ranges.Check(uint16(p)) {
-			return true
+	// Hysteria v1 accepts arbitrarily many comma-separated ranges. Hysteria2
+	// also accepts slash separators and brackets. Inspect every segment
+	// independently rather than applying v2's maximum of 28 to the v1 syntax.
+	for segment := range strings.SplitSeq(strings.ReplaceAll(value, ",", "/"), "/") {
+		r, err := utils.NewUnsignedRange[uint16](segment)
+		if err != nil {
+			continue
+		}
+		for _, own := range ownPorts {
+			p, err := strconv.ParseUint(own, 10, 16)
+			if err == nil && r.Contains(uint16(p)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -204,7 +212,11 @@ func refusedNativeTarget(value any, allowPrivate bool, ownPorts []string) string
 			option := strings.ReplaceAll(key, "_", "-")
 			switch {
 			case nativeOptionIs(option, "server", "endpoint", "override-address", "control-url", "tcp-fallback-relay", "server-url"):
-				if address, ok := child.(string); ok && address != "" {
+				if child != nil {
+					address := fmt.Sprint(child)
+					if address == "" {
+						continue
+					}
 					if reason := checkNativeAddress(address, allowPrivate, ownPorts); reason != "" {
 						return reason
 					}
