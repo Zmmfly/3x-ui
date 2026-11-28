@@ -456,7 +456,7 @@ func (s *XrayService) buildXrayConfig(preview bool) (*xray.Config, error) {
 	// Resolve pool-scoped member copies and their transport parents while every
 	// native outbound still names its real remote endpoint. The pseudo-protocol
 	// bridges subsequently replace those entries with authenticated loopbacks.
-	if err := applyStoredEgressPools(xrayConfig, poolMembers); err != nil {
+	if err := applyStoredEgressPools(xrayConfig, poolMembers, inbounds); err != nil {
 		return nil, err
 	}
 	if err := applyOutboundChains(xrayConfig, templateConfig, chainRefs, poolMembers); err != nil {
@@ -1983,6 +1983,7 @@ func (s *XrayService) StopXray() error {
 	defer lock.Unlock()
 	isManuallyStopped.Store(true)
 	defer nativeOutbounds.Stop()
+	defer releasePoolHandoffPort()
 	logger.Debug("Attempting to stop Xray...")
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {

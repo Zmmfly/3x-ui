@@ -230,7 +230,7 @@ func freeMtprotoClientPort(tx *gorm.DB, legacyPorts map[int]bool) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if legacyPorts[p] {
+		if legacyPorts[p] || poolHandoffReserves(p) {
 			continue
 		}
 		listener := &model.Inbound{Listen: "127.0.0.1", Port: p, Protocol: model.VLESS}

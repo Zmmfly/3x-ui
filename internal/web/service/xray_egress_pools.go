@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
@@ -143,37 +144,101 @@ func (b poolHandoff) password(user string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func poolHandoffPort(cfg *xray.Config) (int, error) {
+// Xray enables SO_REUSEPORT on TCP listeners. Hold the matching UDP port
+// exclusively so concurrently starting panels cannot share a TCP handoff.
+var poolHandoffLease struct {
+	sync.Mutex
+	socket *net.UDPConn
+}
+
+func poolHandoffReserves(port int) bool {
+	poolHandoffLease.Lock()
+	defer poolHandoffLease.Unlock()
+	socket := poolHandoffLease.socket
+	return socket != nil && socket.LocalAddr().(*net.UDPAddr).Port == port
+}
+
+func releasePoolHandoffPort() {
+	poolHandoffLease.Lock()
+	defer poolHandoffLease.Unlock()
+	setPoolHandoffLease(nil)
+}
+
+// Caller holds the lease lock.
+func setPoolHandoffLease(socket *net.UDPConn) {
+	if poolHandoffLease.socket != nil {
+		_ = poolHandoffLease.socket.Close()
+	}
+	poolHandoffLease.socket = socket
+}
+
+func poolHandoffPort(cfg *xray.Config, inbounds []*model.Inbound) (int, error) {
 	used := make(map[int]bool, len(cfg.InboundConfigs))
 	for _, inbound := range cfg.InboundConfigs {
 		used[inbound.Port] = true
 	}
+	// Native sidecars bind their own public ports outside the core config.
+	for _, inbound := range inbounds {
+		if !inbound.Enable || inbound.NodeID != nil {
+			continue
+		}
+		used[inbound.Port] = true
+		if inbound.MtprotoClientEgressPort != nil {
+			used[*inbound.MtprotoClientEgressPort] = true
+		}
+		if inbound.Protocol == model.MTProto {
+			used[parseRouteXrayPort(inbound.Settings)] = true
+		}
+	}
+
+	poolHandoffLease.Lock()
+	defer poolHandoffLease.Unlock()
+	current := 0
+	if socket := poolHandoffLease.socket; socket != nil {
+		current = socket.LocalAddr().(*net.UDPAddr).Port
+		if used[current] {
+			setPoolHandoffLease(nil)
+			current = 0
+		}
+	}
+	ip := net.IPv4(127, 0, 0, 1)
 	if proc := currentXrayProcess(); proc != nil && proc.IsRunning() && proc.GetConfig() != nil {
 		for _, inbound := range proc.GetConfig().InboundConfigs {
-			if inbound.Tag == poolBridgeTag && !used[inbound.Port] {
+			if inbound.Tag != poolBridgeTag || used[inbound.Port] {
+				continue
+			}
+			if current == inbound.Port {
+				return current, nil
+			}
+			// Adopt an already-running core's bridge when its port is still ours.
+			if socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: inbound.Port}); err == nil {
+				setPoolHandoffLease(socket)
 				return inbound.Port, nil
 			}
 		}
 	}
-	// Use the same free port on cold config previews; step aside for a
-	// configured inbound or a different process listening on this host.
-	for i := 0; i < 17; i++ {
-		port := 0
-		if i == 0 && !used[62689] {
-			port = 62689
-		}
-		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	tcpAvailable := func(port int) bool {
+		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: ip, Port: port})
 		if err != nil {
-			if port != 0 {
-				continue
-			}
+			return false
+		}
+		_ = l.Close()
+		return true
+	}
+	if current != 0 && tcpAvailable(current) {
+		return current, nil
+	}
+	for range 17 {
+		socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
+		if err != nil {
 			return 0, err
 		}
-		chosen := l.Addr().(*net.TCPAddr).Port
-		l.Close()
-		if !used[chosen] {
-			return chosen, nil
+		port := socket.LocalAddr().(*net.UDPAddr).Port
+		if !used[port] && tcpAvailable(port) {
+			setPoolHandoffLease(socket)
+			return port, nil
 		}
+		_ = socket.Close()
 	}
 	return 0, errors.New("could not allocate a loopback port for the outbound pool handoff")
 }
@@ -182,18 +247,24 @@ func liveEgressPool(p model.OutboundPool) bool {
 	return !p.DeletedAt.Valid && len(p.Members) > 0
 }
 
-func applyStoredEgressPools(cfg *xray.Config, members map[string][]string) error {
+func applyStoredEgressPools(cfg *xray.Config, members map[string][]string, inbounds []*model.Inbound) error {
 	svc := &EgressPoolService{}
 	pools, err := svc.RuntimePools()
-	if err != nil || len(pools) == 0 {
+	if err != nil {
 		return err
+	}
+	live := slices.ContainsFunc(pools, liveEgressPool)
+	if !live {
+		releasePoolHandoffPort()
+	}
+	if len(pools) == 0 {
+		return nil
 	}
 	if members != nil {
 		for _, pool := range pools {
 			members[pool.Tag] = pool.Members
 		}
 	}
-	live := slices.ContainsFunc(pools, liveEgressPool)
 	var bridge poolHandoff
 	var health map[string]model.OutboundHealth
 	if live {
@@ -205,7 +276,7 @@ func applyStoredEgressPools(cfg *xray.Config, members map[string][]string) error
 		if err != nil {
 			return err
 		}
-		bridge.port, err = poolHandoffPort(cfg)
+		bridge.port, err = poolHandoffPort(cfg, inbounds)
 		if err != nil {
 			return err
 		}
