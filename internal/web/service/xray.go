@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -475,7 +476,7 @@ func (s *XrayService) buildXrayConfig(preview bool) (*xray.Config, error) {
 		return nil, err
 	}
 	tuicInstances := configuredTuicInstances(inbounds)
-	if err := injectTuicRelay(xrayConfig, tuicInstances); err != nil {
+	if err := injectTuicRelayWithPorts(xrayConfig, tuicInstances, localRelayOccupiedPorts(inbounds), preview); err != nil {
 		return nil, err
 	}
 
@@ -962,6 +963,53 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) error 
 const tuicEgressSniffingSettings = `{"enabled":true,"destOverride":["http","tls","quic","fakedns"],"routeOnly":true}`
 
 func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
+	return injectTuicRelayWithPorts(cfg, instances, make(map[int]bool), false)
+}
+
+// Sidecar public listeners and forwarded ports do not appear as ordinary Xray
+// inbounds. Keep those configured endpoints available during a cold start.
+func localRelayOccupiedPorts(inbounds []*model.Inbound) map[int]bool {
+	used := make(map[int]bool)
+	for _, inbound := range inbounds {
+		if !inbound.Enable || inbound.NodeID != nil {
+			continue
+		}
+		used[inbound.Port] = true
+		if inbound.MtprotoClientEgressPort != nil {
+			used[*inbound.MtprotoClientEgressPort] = true
+		}
+		if inbound.Protocol == model.MTProto {
+			used[parseRouteXrayPort(inbound.Settings)] = true
+		}
+		if inbound.Protocol == model.AmneziaWG {
+			var settings amneziawg.InboundSettings
+			if json.Unmarshal([]byte(inbound.Settings), &settings) == nil {
+				for _, client := range settings.Clients {
+					for _, p := range amneziawg.ExpandForwardedPorts(client.ForwardedPortsSpec()) {
+						used[p] = true
+					}
+				}
+			}
+		}
+	}
+	return used
+}
+
+func retainRunningTuicRelayPorts() {
+	active := make(map[int]bool)
+	if process := currentXrayProcess(); process != nil && process.IsRunning() {
+		if cfg := process.GetConfig(); cfg != nil {
+			for _, inbound := range cfg.InboundConfigs {
+				if inbound.TuicRelay {
+					active[inbound.TuicInboundID] = true
+				}
+			}
+		}
+	}
+	tuic.RetainSOCKSPorts(active)
+}
+
+func injectTuicRelayWithPorts(cfg *xray.Config, instances []tuic.Instance, used map[int]bool, preview bool) error {
 	existingTags := map[string]struct{}{"api": {}}
 	var api struct {
 		Tag string `json:"tag"`
@@ -976,6 +1024,31 @@ func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
 	}
 	for i := range cfg.InboundConfigs {
 		existingTags[cfg.InboundConfigs[i].Tag] = struct{}{}
+		used[cfg.InboundConfigs[i].Port] = true
+	}
+	preferredOwners := make(map[int]int, len(instances))
+	for _, inst := range instances {
+		used[inst.Port] = true
+		preferred := tuic.PreferredSOCKSPort(inst.Id)
+		if owner, ok := preferredOwners[preferred]; ok && owner != inst.Id {
+			return fmt.Errorf("TUIC inbounds %d and %d share relay slot %d", owner, inst.Id, preferred)
+		}
+		preferredOwners[preferred] = inst.Id
+	}
+	// An existing alternate always owns its port, including when a new
+	// inbound would otherwise prefer it. Plan unrelated slots before probing.
+	slotOwners := maps.Clone(preferredOwners)
+	for _, inst := range instances {
+		current := tuic.SOCKSPortForInbound(inst.Id)
+		if current != tuic.PreferredSOCKSPort(inst.Id) {
+			slotOwners[current] = inst.Id
+		}
+	}
+	for port := range slotOwners {
+		if used[port] {
+			delete(slotOwners, port)
+		}
+		used[port] = true
 	}
 	var userLevel uint32
 	policyReady := false
@@ -1004,10 +1077,20 @@ func injectTuicRelay(cfg *xray.Config, instances []tuic.Instance) error {
 		if err != nil {
 			return fmt.Errorf("tuic relay: inbound %d: %w", inst.Id, err)
 		}
+		current := tuic.SOCKSPortForInbound(inst.Id)
+		if slotOwners[current] == inst.Id {
+			delete(used, current)
+		}
+		port, err := tuic.SelectSOCKSPort(inst.Id, used, preview)
+		used[current] = true
+		if err != nil {
+			return fmt.Errorf("TUIC inbound %d: %w", inst.Id, err)
+		}
+		used[port] = true
 		existingTags[inst.Tag] = struct{}{}
 		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
 			Listen:        json_util.RawMessage(`"127.0.0.1"`),
-			Port:          tuic.SOCKSPortForInbound(inst.Id),
+			Port:          port,
 			Protocol:      "socks",
 			TuicRelay:     true,
 			TuicInboundID: inst.Id,
@@ -1636,6 +1719,7 @@ func (s *XrayService) TestRoute(req xray.RouteTestRequest) (*xray.RouteTestResul
 func (s *XrayService) RestartXray(isForce bool) (result error) {
 	lock.Lock()
 	defer lock.Unlock()
+	defer retainRunningTuicRelayPorts()
 	logger.Debug("restart Xray, force:", isForce)
 	if !isForce && isManuallyStopped.Load() {
 		return nil
@@ -1984,6 +2068,7 @@ func (s *XrayService) StopXray() error {
 	isManuallyStopped.Store(true)
 	defer nativeOutbounds.Stop()
 	defer releasePoolHandoffPort()
+	defer retainRunningTuicRelayPorts()
 	logger.Debug("Attempting to stop Xray...")
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {

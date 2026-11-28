@@ -617,7 +617,7 @@ func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, n
 }
 
 func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := tuic.SOCKSPortForInbound(id)
+	relayPort := tuic.PreferredSOCKSPort(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("protocol = ? AND node_id IS NULL AND id != ?", model.TUIC, id).
@@ -625,7 +625,7 @@ func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, err
 		return nil, err
 	}
 	for _, c := range candidates {
-		if tuic.SOCKSPortForInbound(c.Id) != relayPort {
+		if tuic.PreferredSOCKSPort(c.Id) != relayPort {
 			continue
 		}
 		return &portConflictDetail{

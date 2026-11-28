@@ -1261,7 +1261,7 @@ func (s *ServerService) UpdateXray(version string) error {
 	}
 	defer os.Remove(staged)
 
-	xrayConfig, err := s.xrayService.GetXrayConfig()
+	xrayConfig, err := s.xrayService.getXrayConfig(true)
 	if err != nil {
 		return err
 	}

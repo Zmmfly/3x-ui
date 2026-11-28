@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/util/relayport"
 )
 
 var ErrUdpPayloadTooLarge = errors.New("tuic socks: UDP packet exceeds the maximum SOCKS datagram size")
@@ -569,15 +571,26 @@ const SOCKSBasePort = 64000
 // relayPortSlots is how many ids fit in the TUIC relay port window (64001..65000).
 const relayPortSlots = 1000
 
-// SOCKSPortForInbound derives one inbound's loopback SOCKS5 relay port from
-// its id, bounded within the dedicated range 64001..65000 so it never collides
-// with AmneziaWG (65101..65535), API (62789), or node egress (62800..63800).
-func SOCKSPortForInbound(inboundID int) int {
+var socksRelayPorts relayport.Registry
+
+// PreferredSOCKSPort keeps the panel's original per-inbound slot and collision
+// checks independent of any temporary reservations by other panel processes.
+func PreferredSOCKSPort(inboundID int) int {
 	if inboundID <= 0 {
 		return SOCKSBasePort + 1
 	}
 	return SOCKSBasePort + 1 + (inboundID-1)%relayPortSlots
 }
+
+func SOCKSPortForInbound(inboundID int) int {
+	return socksRelayPorts.Lookup(inboundID, PreferredSOCKSPort(inboundID))
+}
+
+func SelectSOCKSPort(inboundID int, used map[int]bool, preview bool) (int, error) {
+	return socksRelayPorts.Select(inboundID, PreferredSOCKSPort(inboundID), SOCKSBasePort+1, SOCKSBasePort+relayPortSlots, used, preview)
+}
+
+func RetainSOCKSPorts(active map[int]bool) { socksRelayPorts.Retain(active) }
 
 var (
 	socksPasswordOnce sync.Once

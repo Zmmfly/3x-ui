@@ -13,6 +13,7 @@ type managed struct {
 	tag          string
 	structuralFP string
 	usersFP      string
+	relayPort    int
 }
 
 type Manager struct {
@@ -66,9 +67,10 @@ func (m *Manager) ensureLocked(inst Instance) error {
 
 	structuralFP := inst.StructuralFingerprint()
 	usersFP := inst.UsersFingerprint()
+	relayPort := SOCKSPortForInbound(inst.Id)
 
 	if existing, ok := m.servers[inst.Id]; ok && existing != nil {
-		if existing.server != nil && existing.server.IsRunning() && existing.structuralFP == structuralFP {
+		if existing.server != nil && existing.server.IsRunning() && existing.structuralFP == structuralFP && existing.relayPort == relayPort {
 			existing.tag = inst.Tag
 			existing.server.UpdateRuntimeSettings(inst.Tag, inst.CongestionControl, inst.LogLevel)
 			if existing.usersFP != usersFP {
@@ -81,7 +83,7 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		delete(m.servers, inst.Id)
 	}
 
-	server, err := m.startLocked(inst)
+	server, err := m.startLocked(inst, relayPort)
 	if err != nil {
 		if m.lastStartErr[inst.Id] != err.Error() {
 			m.lastStartErr[inst.Id] = err.Error()
@@ -98,15 +100,16 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		tag:          inst.Tag,
 		structuralFP: structuralFP,
 		usersFP:      usersFP,
+		relayPort:    relayPort,
 	}
 	return nil
 }
 
-func (m *Manager) startLocked(inst Instance) (*Server, error) {
+func (m *Manager) startLocked(inst Instance, relayPort int) (*Server, error) {
 	relay := &SocksRelay{
-		Gate:      ManagedRelayGate(SOCKSPortForInbound(inst.Id)),
+		Gate:      ManagedRelayGate(relayPort),
 		InboundID: inst.Id,
-		Addr:      fmt.Sprintf("127.0.0.1:%d", SOCKSPortForInbound(inst.Id)),
+		Addr:      fmt.Sprintf("127.0.0.1:%d", relayPort),
 		Password:  SocksPassword(),
 	}
 	server, err := NewServer(inst, relay)
