@@ -18090,7 +18090,7 @@
                   },
                   "url": {
                     "type": "string",
-                    "description": "Subscription URL (required). Must be a public http(s) address; private/internal targets are blocked unless allowPrivate is true."
+                    "description": "HTTP(S) source for a Clash YAML profile with proxies and proxy-providers, or a plain or base64 list of share links. Private targets require allowPrivate."
                   },
                   "tagPrefix": {
                     "type": "string",
@@ -18188,7 +18188,7 @@
                   },
                   "url": {
                     "type": "string",
-                    "description": "Subscription URL (required). Must be a public http(s) address; private/internal targets are blocked unless allowPrivate is true."
+                    "description": "HTTP(S) source for a Clash YAML profile with proxies and proxy-providers, or a plain or base64 list of share links. Private targets require allowPrivate."
                   },
                   "tagPrefix": {
                     "type": "string",

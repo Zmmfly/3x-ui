@@ -81,7 +81,7 @@ const outboundSubscriptionBodyParams: EndpointParam[] = [
     name: 'url',
     in: 'body (form)',
     type: 'string',
-    desc: 'Subscription URL (required). Must be a public http(s) address; private/internal targets are blocked unless allowPrivate is true.',
+    desc: 'HTTP(S) source for a Clash YAML profile with proxies and proxy-providers, or a plain or base64 list of share links. Private targets require allowPrivate.',
   },
   {
     name: 'tagPrefix',

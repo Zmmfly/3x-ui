@@ -2274,7 +2274,7 @@
         "remark": "备注（可选）",
         "remarkPlaceholder": "如：香港节点",
         "url": "订阅 URL",
-        "urlPlaceholder": "https://...（base64 编码的链接列表）",
+        "urlPlaceholder": "https://…（Clash YAML 或分享链接列表）",
         "tagPrefix": "标签前缀",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

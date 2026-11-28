@@ -2274,7 +2274,7 @@
         "remark": "Observação (opcional)",
         "remarkPlaceholder": "ex.: nós de HK",
         "url": "URL da assinatura",
-        "urlPlaceholder": "https://... (lista de links em base64)",
+        "urlPlaceholder": "https://… (YAML do Clash ou lista de links)",
         "tagPrefix": "Prefixo da tag",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
+	"github.com/mhsanaei/3x-ui/v3/internal/clashsub"
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
+	"github.com/mhsanaei/3x-ui/v3/internal/mihomo"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -213,7 +215,17 @@ func (s *OutboundService) testOutboundsParsed(ctx context.Context, items []map[s
 		// UDP protocols (wireguard, hysteria, kcp/quic transports) ignore
 		// unauthenticated packets, so a raw dial can't tell "reachable" from
 		// "dead" — route them through the real xray probe.
-		if mode == "tcp" && !outboundTransportIsUDP(ob) {
+		native := ob["protocol"] == clashsub.Protocol
+		if native {
+			// A TCP dial to the local bridge measures only the loopback hop.
+			tag, _ := ob["tag"].(string)
+			var err error
+			if ob, err = mihomo.Local().ActiveOutbound(ob); err != nil {
+				results[i] = &TestOutboundResult{Tag: tag, Mode: probeLabel, Error: err.Error()}
+				continue
+			}
+		}
+		if mode == "tcp" && !native && !outboundTransportIsUDP(ob) {
 			tcpLane = append(tcpLane, tcpEntry{idx: i, ob: ob})
 			continue
 		}
@@ -467,6 +479,12 @@ func buildBatchTestConfig(items []*httpBatchItem, allOutbounds []any, ports []in
 		m, ok := ob.(map[string]any)
 		if !ok {
 			bridged = append(bridged, ob)
+			continue
+		}
+		if m["protocol"] == clashsub.Protocol {
+			if live, _ := mihomo.Local().ActiveOutbound(m); live != nil {
+				bridged = append(bridged, live)
+			}
 			continue
 		}
 		if p, _ := m["protocol"].(string); !strings.EqualFold(p, "amneziawg") {

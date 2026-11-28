@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,8 +169,8 @@ func RemoveIndex(s []any, index int) []any {
 	return append(s[:index], s[index+1:]...)
 }
 
-// GetXrayConfig retrieves and builds the Xray configuration from settings and inbounds.
-func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
+// buildXrayConfig merges the panel's template, subscriptions and managed routes.
+func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 	templateConfig, err := s.settingService.GetXrayConfigTemplate()
 	if err != nil {
 		return nil, err
@@ -1540,7 +1541,7 @@ func (s *XrayService) TestRoute(req xray.RouteTestRequest) (*xray.RouteTestResul
 // the Xray gRPC API without restarting the process (inbounds, outbounds and
 // routing rules/balancers are hot-reloadable); only changes the core cannot
 // take at runtime — or a force request — stop and restart the process.
-func (s *XrayService) RestartXray(isForce bool) error {
+func (s *XrayService) RestartXray(isForce bool) (result error) {
 	lock.Lock()
 	defer lock.Unlock()
 	logger.Debug("restart Xray, force:", isForce)
@@ -1549,15 +1550,39 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	}
 	isManuallyStopped.Store(false)
 
-	xrayConfig, err := s.GetXrayConfig()
+	xrayConfig, plan, err := s.compiledXrayConfig()
+	process := currentXrayProcess()
+	var previousConfig *xray.Config
+	if err == nil && process != nil && process.IsRunning() && nativeOutbounds.Replaces(plan) {
+		// Check the complete Xray side before taking either working core down.
+		previousConfig = process.GetConfig()
+		err = xray.CheckConfig(xray.GetBinaryPath(), xrayConfig)
+	}
+	var finish func(bool) error
+	if err == nil {
+		finish, err = nativeOutbounds.Stage(plan)
+	}
 	if err != nil {
 		if process := currentXrayProcess(); process != nil && process.IsRunning() {
 			xrayState.holdBack(fmt.Sprintf("config refused: %v", err))
 		}
 		return err
 	}
+	defer func() {
+		// A later hook (for example TUIC readiness) can fail after the core
+		// has already accepted its new outbounds. Keep the corresponding
+		// bridge alive in that case as well.
+		accepted := result == nil
+		if !accepted {
+			if live := currentXrayProcess(); live != nil && live.IsRunning() {
+				accepted = bytes.Equal(live.GetConfig().OutboundConfigs, xrayConfig.OutboundConfigs)
+			}
+		}
+		if restoreErr := finish(accepted); restoreErr != nil {
+			result = errors.Join(result, restoreErr)
+		}
+	}()
 
-	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {
 		configUnchanged := process.GetConfig().Equals(xrayConfig)
 		if !isForce && configUnchanged && !isNeedXrayRestart.Load() {
@@ -1601,6 +1626,14 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	s.xrayAPI.StatsLastValues = nil
 	err = process.Start()
 	if err != nil {
+		if previousConfig != nil {
+			previous := xray.NewProcess(previousConfig)
+			xrayState.replace(previous)
+			if restoreErr := previous.Start(); restoreErr != nil {
+				return errors.Join(err, fmt.Errorf("restore previous Xray: %w", restoreErr))
+			}
+			return errors.Join(err, publishTuicRelayReadiness(previousConfig))
+		}
 		return err
 	}
 
@@ -1842,6 +1875,7 @@ func (s *XrayService) StopXray() error {
 	lock.Lock()
 	defer lock.Unlock()
 	isManuallyStopped.Store(true)
+	defer nativeOutbounds.Stop()
 	logger.Debug("Attempting to stop Xray...")
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {
@@ -1905,7 +1939,7 @@ func (s *XrayService) ApplyPendingRestart() {
 
 // DidXrayCrash checks if Xray crashed by verifying it's not running and wasn't manually stopped.
 func (s *XrayService) DidXrayCrash() bool {
-	return !s.IsXrayRunning() && !isManuallyStopped.Load()
+	return !isManuallyStopped.Load() && (!s.IsXrayRunning() || nativeOutbounds.Crashed())
 }
 
 // liftXhttpSessionIDKeys renames the legacy XHTTP session keys

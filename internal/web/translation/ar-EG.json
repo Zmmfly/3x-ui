@@ -2274,7 +2274,7 @@
         "remark": "ملاحظة (اختياري)",
         "remarkPlaceholder": "مثلاً نودز هونج كونج",
         "url": "رابط الاشتراك",
-        "urlPlaceholder": "https://... (قائمة روابط بصيغة base64)",
+        "urlPlaceholder": "https://… (ملف Clash YAML أو قائمة روابط)",
         "tagPrefix": "بادئة الوسم",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

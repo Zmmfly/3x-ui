@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import { isOutboundProtocol, OutboundProtocols as Protocols } from '@/schemas/primitives';
-import { isUdpOutbound } from '@/hooks/useXraySetting';
+import { requiresHttpProbe } from '@/hooks/useXraySetting';
 import type {
   OutboundTestMode,
   OutboundTestState,
@@ -23,7 +23,28 @@ export function originalOutboundIndex(rows: OutboundRow[], positionalIndex: numb
   return row ? row.key : positionalIndex;
 }
 
+export function nativeProxy(row: OutboundRow): Record<string, unknown> | undefined {
+  const proxy = row.settings?.proxy;
+  if (row.protocol !== 'mihomo' || !proxy || typeof proxy !== 'object' || Array.isArray(proxy)) {
+    return undefined;
+  }
+  return proxy as Record<string, unknown>;
+}
+
 export function outboundAddresses(o: OutboundRow): string[] {
+  const proxy = nativeProxy(o);
+  if (proxy) {
+    if (typeof proxy.server !== 'string' || !proxy.server) return [];
+    const host =
+      proxy.server.includes(':') && !proxy.server.startsWith('[')
+        ? `[${proxy.server}]`
+        : proxy.server;
+    return [
+      typeof proxy.port === 'number' || typeof proxy.port === 'string'
+        ? `${host}:${proxy.port}`
+        : host,
+    ];
+  }
   const settings = o.settings as Record<string, unknown> | undefined;
   switch (true) {
     case isOutboundProtocol(o, Protocols.VMess): {
@@ -82,7 +103,7 @@ export function showSecurity(security?: string): boolean {
 }
 
 export function effectiveTestMode(o: unknown, mode: OutboundTestMode): OutboundTestMode {
-  return mode === 'tcp' && isUdpOutbound(o) ? 'http' : mode;
+  return mode === 'tcp' && requiresHttpProbe(o) ? 'http' : mode;
 }
 
 export function testModeLabel(mode: string, t: TFunction): string {

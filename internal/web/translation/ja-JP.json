@@ -2274,7 +2274,7 @@
         "remark": "備考（任意）",
         "remarkPlaceholder": "例: 香港ノード",
         "url": "サブスクリプションURL",
-        "urlPlaceholder": "https://...（リンクのbase64リスト）",
+        "urlPlaceholder": "https://…（Clash YAML または共有リンクの一覧）",
         "tagPrefix": "タグのプレフィックス",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

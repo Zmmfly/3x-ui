@@ -112,9 +112,17 @@ re-login. Peer `allowedIPs` is IPv4-only (`0.0.0.0/0`).
 
 ## Outbound subscriptions (server pools)
 
-An **outbound subscription** imports a remote share-link subscription and injects
-its servers as **outbounds** into the running Xray config — without touching your
-saved template. This is the recommended way to subscribe to a *pool* of servers.
+Open **Xray → Outbounds → Subscriptions** and add one URL per subscription. You
+can add several sources. The panel accepts Clash YAML, including `proxies` and
+`proxy-providers`, as well as plain or base64 lists of share links. Preview a
+source before saving it, then refresh to see its nodes in the outbound list.
+Each node gets its own tag for use in routing, client bindings and pools.
+
+Clash nodes run through the bundled Mihomo core. The panel also loads provider
+URLs relative to the subscription and follows dependencies between nodes. A
+failed Clash refresh keeps the last successful snapshot and reports the error
+in the subscription list. A Clash subscription and its providers may supply
+up to 2,000 nodes and 8 MiB of source data in total.
 
 | Field            | Default | Meaning                                                        |
 | ---------------- | ------- | -------------------------------------------------------------- |

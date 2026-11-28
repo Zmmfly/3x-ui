@@ -1,6 +1,6 @@
 //go:build windows
 
-package xray
+package childproc
 
 import (
 	"os/exec"
@@ -46,22 +46,23 @@ func ensureKillOnExitJob() (windows.Handle, error) {
 	return killOnExitJob, killOnExitJobErr
 }
 
-func attachChildLifetime(cmd *exec.Cmd) {
+// Attach ties the child to the panel's lifetime when the platform supports a job object.
+func Attach(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	job, err := ensureKillOnExitJob()
 	if err != nil {
-		logger.Warning("xray: kill-on-exit job unavailable:", err)
+		logger.Warning("child process: kill-on-exit job unavailable:", err)
 		return
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
 	if err != nil {
-		logger.Warning("xray: OpenProcess for job attach failed:", err)
+		logger.Warning("child process: OpenProcess for job attach failed:", err)
 		return
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
-		logger.Warning("xray: AssignProcessToJobObject failed:", err)
+		logger.Warning("child process: AssignProcessToJobObject failed:", err)
 	}
 }

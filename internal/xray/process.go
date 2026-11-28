@@ -20,6 +20,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/childproc"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 )
 
@@ -794,7 +795,7 @@ func (p *process) startCommand(cmd *exec.Cmd) error {
 		return err
 	}
 
-	attachChildLifetime(cmd)
+	childproc.Attach(cmd)
 
 	go p.waitForCommand(cmd, done)
 	return nil

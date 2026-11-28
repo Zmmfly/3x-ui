@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { outboundAddresses } from '@/pages/xray/outbounds/outbounds-tab-helpers';
+import { effectiveTestMode, outboundAddresses } from '@/pages/xray/outbounds/outbounds-tab-helpers';
 import type { OutboundRow } from '@/pages/xray/outbounds/outbounds-tab-types';
 
 // The core lowercases a protocol id before resolving the handler, so a row
@@ -15,6 +15,13 @@ const row = (protocol: string, settings: Record<string, unknown>): OutboundRow =
 const vnext = { vnext: [{ address: 'a.example.com', port: 443 }] };
 
 describe('outboundAddresses', () => {
+  it('shows the external Clash server and measures it through the native node', () => {
+    const node = row('mihomo', { proxy: { type: 'snell', server: '2001:db8::12', port: 2543 } });
+    expect(outboundAddresses(node)).toEqual(['[2001:db8::12]:2543']);
+    expect(effectiveTestMode(node, 'tcp')).toBe('http');
+    expect(effectiveTestMode(node, 'real')).toBe('real');
+  });
+
   it('reads a capitalised vmess id', () => {
     expect(outboundAddresses(row('VMess', vnext))).toEqual(['a.example.com:443']);
   });

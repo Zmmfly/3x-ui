@@ -2274,7 +2274,7 @@
         "remark": "Notas (opcional)",
         "remarkPlaceholder": "p. ej. nodos HK",
         "url": "URL de suscripción",
-        "urlPlaceholder": "https://... (lista de enlaces en base64)",
+        "urlPlaceholder": "https://… (YAML de Clash o lista de enlaces)",
         "tagPrefix": "Prefijo de etiqueta",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

@@ -78,6 +78,12 @@ XUI_INIT_WEB_BASE_PATH=/
 
 Drop the xray binary (`xray-windows-amd64.exe` on Windows, `xray-linux-amd64` on Linux, etc.) plus the matching `geoip.dat` and `geosite.dat` files into `x-ui/`. The easiest source is a [released Xray-core build](https://github.com/XTLS/Xray-core/releases). On Windows, `wintun.dll` is also required for testing TUN inbounds.
 
+Docker images and release archives include Mihomo for Clash subscription outbounds. For a source build, install it into your `XUI_BIN_FOLDER`. For example, run `sh scripts/install-mihomo.sh linux-amd64 x-ui` on x86-64 Linux. On Windows, use Git Bash and `windows-amd64`. On macOS, use `darwin-arm64` or `darwin-amd64`. The script verifies the published SHA-256 digest before replacing the binary. [Mihomo source and release assets](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34)
+
+Hysteria v1 `faketcp` nodes can be imported on every platform. They forward on Linux when the Mihomo process can open raw sockets (`CAP_NET_RAW`, included in Docker's default capabilities). This transport dials its server directly. Selecting an upstream proxy disables forwarding for that node. The bridge restricts the core's command search path so it cannot edit the host firewall.
+
+Set `XUI_MIHOMO_BIN` to the absolute path of the installed executable and run `make xray-e2e` to test Clash imports and the Xray-to-Mihomo bridge. Make builds the Xray version pinned in `go.mod`.
+
 ## Running
 
 ```bash

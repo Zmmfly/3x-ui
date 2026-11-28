@@ -2274,7 +2274,7 @@
         "remark": "Ghi chú (tùy chọn)",
         "remarkPlaceholder": "ví dụ node HK",
         "url": "URL đăng ký",
-        "urlPlaceholder": "https://... (danh sách liên kết base64)",
+        "urlPlaceholder": "https://… (Clash YAML hoặc danh sách liên kết)",
         "tagPrefix": "Tiền tố tag",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

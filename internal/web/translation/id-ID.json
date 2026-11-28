@@ -2274,7 +2274,7 @@
         "remark": "Catatan (opsional)",
         "remarkPlaceholder": "mis. node HK",
         "url": "URL langganan",
-        "urlPlaceholder": "https://... (daftar tautan base64)",
+        "urlPlaceholder": "https://… (YAML Clash atau daftar tautan)",
         "tagPrefix": "Awalan tag",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

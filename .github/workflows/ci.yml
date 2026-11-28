@@ -10,6 +10,7 @@ on:
       - ".nvmrc"
       - "Makefile"
       - "install.sh"
+      - "scripts/install-mihomo.sh"
       - "deploy/test/installer-panel-port.sh"
       - ".github/workflows/ci.yml"
   push:
@@ -23,6 +24,7 @@ on:
       - ".nvmrc"
       - "Makefile"
       - "install.sh"
+      - "scripts/install-mihomo.sh"
       - "deploy/test/installer-panel-port.sh"
       - ".github/workflows/ci.yml"
 
@@ -321,8 +323,7 @@ jobs:
           make node-e2e 2>&1 | tee /tmp/node-e2e.log
           if grep -q -- '--- SKIP' /tmp/node-e2e.log; then echo "node-e2e skipped"; exit 1; fi
 
-  # The core pinned in go.mod as a real child process, driven over its gRPC API.
-  # A skip naming the binary means it was never handed over, so it fails the job.
+  # Drive both pinned cores over gRPC and loopback TCP/UDP.
   xray-e2e:
     runs-on: ubuntu-latest
     steps:
@@ -331,11 +332,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Real core end to end
+      - name: Install the pinned Mihomo core
+        run: sh scripts/install-mihomo.sh linux-amd64 "$RUNNER_TEMP/mihomo-e2e"
+      - name: Real Xray and Mihomo end to end
+        env:
+          XUI_MIHOMO_BIN: ${{ runner.temp }}/mihomo-e2e/mihomo
         run: |
           set -o pipefail
           make xray-e2e 2>&1 | tee /tmp/xray-e2e.log
           if grep -q -- '_test.go:[0-9]*: .*XRAY_E2E_BINARY' /tmp/xray-e2e.log; then echo "a real-core test skipped"; exit 1; fi
+          for test in TestNativeCheckAndFailedApplyPreserveLiveGeneration \
+                      TestXrayMihomoBridgeRoutesTCPAndUDPViaNativeSnell \
+                      TestOverlayIdentityIsPrivateAndSurvivesAPanelRestart \
+                      TestOutboundClashImportPreviewRefreshAndFailurePreservesSnapshot \
+                      TestOutboundClashConcurrentRefreshAndProviderBudget; do
+            if ! grep -Fq -- "--- PASS: $test " /tmp/xray-e2e.log; then
+              echo "Expected $test to pass against the bundled cores" >&2
+              exit 1
+            fi
+          done
 
   # Brief native-fuzz smoke on the security-/parser-critical decoders. Each runs the
   # generated corpus plus 30s of exploration; a crash here is a real input-handling bug.
@@ -392,7 +407,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: |
-          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
+          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh scripts/install-mihomo.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
           shellcheck --severity=error install.sh update.sh x-ui.sh
       - name: Installer panel port regression tests
         run: bash deploy/test/installer-panel-port.sh

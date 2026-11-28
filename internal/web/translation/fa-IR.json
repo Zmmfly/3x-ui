@@ -2274,7 +2274,7 @@
         "remark": "نام (اختیاری)",
         "remarkPlaceholder": "مثلاً نودهای هنگ‌کنگ",
         "url": "آدرس سابسکریپشن",
-        "urlPlaceholder": "https://... (فهرست base64 از لینک‌ها)",
+        "urlPlaceholder": "https://… (فایل YAML کلش یا فهرست لینک‌ها)",
         "tagPrefix": "پیشوند تگ",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

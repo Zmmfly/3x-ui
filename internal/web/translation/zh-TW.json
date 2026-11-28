@@ -2274,7 +2274,7 @@
         "remark": "備註（選填）",
         "remarkPlaceholder": "例如：香港節點",
         "url": "訂閱 URL",
-        "urlPlaceholder": "https://...（base64 連結清單）",
+        "urlPlaceholder": "https://…（Clash YAML 或分享連結清單）",
         "tagPrefix": "標籤前綴",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

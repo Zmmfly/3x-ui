@@ -2395,7 +2395,7 @@
         "remark": "Remark (optional)",
         "remarkPlaceholder": "e.g. HK nodes",
         "url": "Subscription URL",
-        "urlPlaceholder": "https://... (base64 list of links)",
+        "urlPlaceholder": "https://… (Clash YAML or share links)",
         "tagPrefix": "Tag prefix",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

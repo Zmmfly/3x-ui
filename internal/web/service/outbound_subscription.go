@@ -16,7 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/mhsanaei/3x-ui/v3/internal/clashsub"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
@@ -41,6 +44,12 @@ func filterOutboundsRejectedByCore(label string, outbounds []any) ([]any, []stri
 	kept := make([]any, 0, len(outbounds))
 	var dropped []string
 	for _, ob := range outbounds {
+		// Native candidates were validated together by Mihomo before storage;
+		// the Xray compiler replaces them with its authenticated bridge.
+		if m, ok := ob.(map[string]any); ok && m["protocol"] == clashsub.Protocol {
+			kept = append(kept, ob)
+			continue
+		}
 		raw, err := json.Marshal(ob)
 		if err == nil {
 			var buildErr error
@@ -67,7 +76,7 @@ func filterOutboundsRejectedByCore(label string, outbounds []any) ([]any, []stri
 // maxOutboundSubscriptionBytes caps a single outbound subscription response.
 // It is larger than the 2 MiB user-facing subscription cap because an outbound
 // subscription may aggregate many upstream outbounds into one document.
-const maxOutboundSubscriptionBytes int64 = 8 << 20
+const maxOutboundSubscriptionBytes int64 = clashsub.MaxDocumentBytes
 
 const defaultOutboundSubscriptionUserAgent = "3x-ui-outbound-sub/1.0"
 
@@ -276,10 +285,20 @@ func (s *OutboundSubscriptionService) Update(id int, remark, rawURL, tagPrefix, 
 		"tag_prefix":      prefix,
 		"update_interval": updateInterval,
 	}
+	row := database.GetDB().Model(&model.OutboundSubscription{}).Where("id = ?", sub.Id)
 	if oldEffective != newEffective {
 		s.rewriteStoredPrefix(sub, oldEffective, newEffective, updates)
+		row = row.Where("COALESCE(fetch_revision, 0) = ? AND COALESCE(tag_prefix, '') = ?", sub.FetchRevision, sub.TagPrefix)
+		updates["fetch_revision"] = sub.FetchRevision + 1
 	}
-	return database.GetDB().Model(&model.OutboundSubscription{}).Where("id = ?", sub.Id).Updates(updates).Error
+	result := row.Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return common.NewError("subscription changed while saving; retry the edit")
+	}
+	return nil
 }
 
 // rewriteStoredPrefix moves the stored tags and identities to the new prefix at edit time,
@@ -441,22 +460,33 @@ type subscriptionFetch struct {
 	lastError  string
 }
 
+// Keep fetch results scoped to the source, credentials, tag policy and snapshot
+// they were based on. Remarks, scheduling and enablement may be edited in flight.
+func subscriptionFetchRow(sub *model.OutboundSubscription) *gorm.DB {
+	return database.GetDB().Model(&model.OutboundSubscription{}).
+		Where("id = ? AND url = ? AND COALESCE(fetch_revision, 0) = ?", sub.Id, sub.Url, sub.FetchRevision).
+		Where("COALESCE(tag_prefix, '') = ? AND COALESCE(user_agent, '') = ?", sub.TagPrefix, sub.UserAgent).
+		Where("COALESCE(allow_private, false) = ? AND COALESCE(allow_insecure, false) = ?", sub.AllowPrivate, sub.AllowInsecure)
+}
+
 // fetchAndStore downloads a subscription and stores the result on its row.
 func (s *OutboundSubscriptionService) fetchAndStore(sub *model.OutboundSubscription) ([]any, error) {
-	readURL := sub.Url
 	fetched, err := s.fetchOutbounds(sub)
 	if err != nil {
 		s.recordError(sub, err)
 		return nil, err
 	}
-	obsJSON, _ := json.Marshal(fetched.outbounds)
+	obsJSON, err := json.Marshal(fetched.outbounds)
+	if err != nil {
+		return nil, err
+	}
 	// Only the fetch's own columns, and only while the row still points where it was read:
 	// the download takes as long as the provider likes, and the admin may edit or delete meanwhile.
-	res := database.GetDB().Model(&model.OutboundSubscription{}).
-		Where("id = ? AND url = ?", sub.Id, readURL).
+	res := subscriptionFetchRow(sub).
 		Updates(map[string]any{
 			"url":                    fetched.url,
 			"last_fetched_outbounds": string(obsJSON),
+			"fetch_revision":         sub.FetchRevision + 1,
 			"link_identities":        fetched.identities,
 			"last_updated":           time.Now().Unix(),
 			"last_error":             common.TruncateStatusText(fetched.lastError),
@@ -465,7 +495,7 @@ func (s *OutboundSubscriptionService) fetchAndStore(sub *model.OutboundSubscript
 		return nil, res.Error
 	}
 	if res.RowsAffected == 0 {
-		return nil, common.NewError("subscription was deleted or pointed at another URL during the fetch")
+		return nil, common.NewError("subscription was edited, refreshed or deleted during the fetch")
 	}
 	return fetched.outbounds, nil
 }
@@ -517,7 +547,8 @@ func (s *OutboundSubscriptionService) fetchOutbounds(sub *model.OutboundSubscrip
 		return rejectPrivateHost(ctx, req.URL.Hostname())
 	}
 
-	reqCtx := netsafe.ContextWithAllowPrivate(context.Background(), sub.AllowPrivate)
+	reqCtx, cancel := context.WithTimeout(netsafe.ContextWithAllowPrivate(context.Background(), sub.AllowPrivate), 30*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cleanURL, nil)
 	if err != nil {
 		return nil, WithoutRequestURL(err)
@@ -546,9 +577,17 @@ func (s *OutboundSubscriptionService) fetchOutbounds(sub *model.OutboundSubscrip
 		return nil, err
 	}
 
+	if clashsub.IsProfile(body) {
+		return s.clashSubscription(reqCtx, sub, cleanURL, resp.Request.URL.String(), body, client, userAgent)
+	}
 	parsed, identities, err := link.ParseSubscriptionBody(body)
 	if err != nil {
 		return nil, err
+	}
+
+	// A login page or broken profile must not erase a working native subscription.
+	if len(parsed) == 0 && (strings.Contains(sub.LinkIdentities, `"clash:`) || isClashMediaType(resp.Header.Get("Content-Type"), resp.Request.URL.Path)) {
+		return nil, errors.New("subscription returned no valid Clash nodes or proxy links")
 	}
 
 	// Load previous identities -> tags for stability
@@ -682,7 +721,8 @@ func forceUserspaceWireguard(outbound any) {
 
 func (s *OutboundSubscriptionService) recordError(sub *model.OutboundSubscription, err error) {
 	sub.LastError = common.TruncateStatusText(err.Error())
-	_ = database.GetDB().Model(sub).Update("last_error", sub.LastError).Error
+	_ = subscriptionFetchRow(sub).
+		Update("last_error", sub.LastError).Error
 }
 
 // assignStableTags assigns a tag to each parsed outbound, preferring stability:
@@ -920,7 +960,14 @@ func (s *OutboundSubscriptionService) activeOutboundsWithSources(sources map[str
 			continue
 		}
 		// Rows stored before the fetch refused these, or while allowPrivate was on.
+		if reason := refusedClashSnapshot(arr, sub.AllowPrivate, ownPorts); reason != "" {
+			logger.Warningf("outbound sub %d: not activating its Clash snapshot: %s", sub.Id, reason)
+			continue
+		}
 		arr = slices.DeleteFunc(arr, func(ob any) bool {
+			if m, ok := ob.(map[string]any); ok && m["protocol"] == clashsub.Protocol {
+				return false // native endpoints were checked as an atomic set above
+			}
 			reason := internalDialTarget(ob, sub.AllowPrivate, ownPorts)
 			if reason == "" && !spendXMCBudget(ob, &xmcBudget) {
 				reason = "over the subscription's xmc mask budget"

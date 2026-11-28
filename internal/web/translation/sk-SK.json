@@ -2395,7 +2395,7 @@
         "remark": "Názov (voliteľné)",
         "remarkPlaceholder": "napr. servery HK",
         "url": "URL odberu",
-        "urlPlaceholder": "https://... (zoznam odkazov v base64)",
+        "urlPlaceholder": "https://… (Clash YAML alebo zoznam odkazov)",
         "tagPrefix": "Predpona značky",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

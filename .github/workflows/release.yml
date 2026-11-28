@@ -173,6 +173,9 @@ jobs:
           esac
           cd ../..
 
+      - name: Bundle Mihomo
+        run: sh scripts/install-mihomo.sh linux-${{ matrix.platform }} x-ui/bin
+
       - name: Package
         run: |
           tar -zcvf x-ui-linux-${{ matrix.platform }}.tar.gz x-ui
@@ -311,6 +314,12 @@ jobs:
           cd ..
           Copy-Item -Path ..\windows_files\* -Destination . -Recurse
           cd ..
+
+      - name: Bundle Mihomo
+        shell: bash
+        run: |
+          sh scripts/install-mihomo.sh windows-amd64 x-ui/bin
+          x-ui/bin/mihomo.exe -v
 
       - name: Package to Zip
         shell: pwsh

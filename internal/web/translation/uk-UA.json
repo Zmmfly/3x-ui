@@ -2274,7 +2274,7 @@
         "remark": "Примітка (необов'язково)",
         "remarkPlaceholder": "напр. вузли HK",
         "url": "URL підписки",
-        "urlPlaceholder": "https://... (список посилань у base64)",
+        "urlPlaceholder": "https://… (Clash YAML або список посилань)",
         "tagPrefix": "Префікс тегу",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

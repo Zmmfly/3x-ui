@@ -14,7 +14,9 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/mhsanaei/3x-ui/v3/internal/clashsub"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/mhsanaei/3x-ui/v3/internal/mihomo"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -114,6 +116,9 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 		if process := currentXrayProcess(); process != nil {
 			coreVersion = process.GetXrayVersion()
 		}
+		if err := mihomo.Validate(outbounds); err != nil {
+			return err
+		}
 		for _, outbound := range outbounds {
 			// Panel pseudo-protocol: validated panel-side because the core's
 			// loader would reject it outright.
@@ -131,9 +136,13 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 			}
 			var probe struct {
 				Tag            string          `json:"tag"`
+				Protocol       string          `json:"protocol"`
 				StreamSettings json.RawMessage `json:"streamSettings"`
 			}
 			_ = json.Unmarshal(outbound, &probe)
+			if probe.Protocol == clashsub.Protocol {
+				continue // checked together by the native core above
+			}
 			if err := validateFinalMaskSalamander(string(probe.StreamSettings)); err != nil {
 				return common.NewError("xray template outbound \""+probe.Tag+"\":", err)
 			}

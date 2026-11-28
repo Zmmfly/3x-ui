@@ -2274,7 +2274,7 @@
         "remark": "Açıklama (isteğe bağlı)",
         "remarkPlaceholder": "örn. HK düğümleri",
         "url": "Abonelik URL'si",
-        "urlPlaceholder": "https://... (bağlantıların base64 listesi)",
+        "urlPlaceholder": "https://… (Clash YAML veya bağlantı listesi)",
         "tagPrefix": "Etiket öneki",
         "tagPrefixPlaceholder": "hk-",
         "userAgent": "User-Agent",

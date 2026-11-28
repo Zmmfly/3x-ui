@@ -18,6 +18,7 @@ import {
   effectiveTestMode,
   isTesting,
   isUntestable,
+  nativeProxy,
   outboundAddresses,
   showSecurity,
   testModeLabel,
@@ -55,26 +56,37 @@ export default function SubscriptionOutbounds({
 
   if (rows.length === 0) return null;
 
-  const identityCell = (record: OutboundRow) => (
-    <div className="identity-cell">
-      <Tooltip title={record.tag}>
-        <span className="tag-name">{record.tag || '—'}</span>
-      </Tooltip>
-      <div className="protocol-line">
-        <Tag color="green">{record.protocol}</Tag>
-        {[Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].includes(
-          record.protocol as never,
-        ) && (
-          <>
-            <Tag>{record.streamSettings?.network}</Tag>
-            {showSecurity(record.streamSettings?.security) && (
-              <Tag color="purple">{record.streamSettings?.security}</Tag>
-            )}
-          </>
+  const identityCell = (record: OutboundRow) => {
+    const proxy = nativeProxy(record);
+    const displayName = proxy && record.settings?.displayName;
+    const provider = proxy && record.settings?.provider;
+    return (
+      <div className="identity-cell">
+        <Tooltip title={record.tag}>
+          <span className="tag-name">{record.tag || '—'}</span>
+        </Tooltip>
+        {typeof displayName === 'string' && displayName && displayName !== record.tag && (
+          <span className="tag-name" title={displayName}>
+            {displayName}
+          </span>
         )}
+        <div className="protocol-line">
+          <Tag color="green">{typeof proxy?.type === 'string' ? proxy.type : record.protocol}</Tag>
+          {typeof provider === 'string' && provider && <Tag>{provider}</Tag>}
+          {[Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].includes(
+            record.protocol as never,
+          ) && (
+            <>
+              <Tag>{record.streamSettings?.network}</Tag>
+              {showSecurity(record.streamSettings?.security) && (
+                <Tag color="purple">{record.streamSettings?.security}</Tag>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const addressCell = (record: OutboundRow) => {
     const addrs = outboundAddresses(record);
