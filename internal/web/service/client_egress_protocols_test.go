@@ -69,8 +69,9 @@ func TestClientEgressAcrossNativeProtocols(t *testing.T) {
 					t.Fatal(err)
 				}
 				block, _ := pem.Decode(raw)
+				// The client pins this exact certificate for the lifetime of the test server.
 				serverStream = map[string]any{"network": protocol, "security": "tls", "tlsSettings": map[string]any{
-					"alpn": []string{"h3"}, "certificates": []any{map[string]string{"certificateFile": cert, "keyFile": key}},
+					"alpn": []string{"h3"}, "certificates": []any{map[string]any{"certificateFile": cert, "keyFile": key, "oneTimeLoading": true}},
 				}}
 				clientStream = map[string]any{"network": protocol, "security": "tls", "tlsSettings": map[string]any{
 					"alpn": []string{"h3"}, "serverName": "golden-fixture.test", "pinnedPeerCertSha256": fmt.Sprintf("%x", sha256.Sum256(block.Bytes)),
