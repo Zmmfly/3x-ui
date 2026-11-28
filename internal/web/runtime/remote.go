@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
-	"github.com/mhsanaei/3x-ui/v3/internal/crypto/nodetoken"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
@@ -80,7 +79,8 @@ type remoteAPIError struct{ msg string }
 func (e *remoteAPIError) Error() string { return "remote: " + e.msg }
 
 type Remote struct {
-	node *model.Node
+	clientEgress clientEgressState
+	node         *model.Node
 
 	mu             sync.RWMutex
 	remoteIDByTag  map[string]int
@@ -188,6 +188,9 @@ func (r *Remote) checkInboundCapabilities(ctx context.Context, ib *model.Inbound
 		if !supported {
 			return fmt.Errorf("node %s does not support client-managed SOCKS5; upgrade its panel", r.node.Name)
 		}
+	}
+	if err := r.syncClientEgress(ctx); err != nil {
+		return err
 	}
 	if err := r.requireAmneziaWGKernel(ctx, ib); err != nil {
 		return err
@@ -354,12 +357,8 @@ func (r *Remote) do(ctx context.Context, method, path string, body any) (*envelo
 	if err != nil {
 		return nil, err
 	}
-	if r.node.ApiToken != "" {
-		token, err := nodetoken.Decrypt(r.node.Id, r.node.ApiToken)
-		if err != nil {
-			return nil, fmt.Errorf("decrypt node token: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := r.authorizeRequest(req); err != nil {
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set(wirecodec.MasterPushHeader, "1")
@@ -739,6 +738,9 @@ func (r *Remote) RemoveUser(ctx context.Context, ib *model.Inbound, _ string) er
 }
 
 func (r *Remote) AddClient(ctx context.Context, ib *model.Inbound, client model.Client) error {
+	if err := r.syncClientEgress(ctx); err != nil {
+		return err
+	}
 	id, err := r.resolveRemoteID(ctx, ib.Tag)
 	if err != nil {
 		return fmt.Errorf("remote AddClient: resolve tag %q: %w", ib.Tag, err)
@@ -794,6 +796,9 @@ func (r *Remote) DeleteClient(ctx context.Context, email string) error {
 }
 
 func (r *Remote) UpdateUser(ctx context.Context, ib *model.Inbound, oldEmail string, payload model.Client) error {
+	if err := r.syncClientEgress(ctx); err != nil {
+		return err
+	}
 	if oldEmail == "" {
 		oldEmail = payload.Email
 	}

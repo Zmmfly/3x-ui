@@ -13,6 +13,16 @@ import (
 // Private tickets are implementation details: exposing them to an existing
 // balancer could send previously unrelated traffic into a pool or blackhole.
 func protectPoolSelector(section map[string]any, key string, originalTags []string, live bool) (bool, error) {
+	private := ""
+	if live {
+		private = poolInternalPrefix
+	}
+	return protectGeneratedSelector(section, key, originalTags, private, "xui-pool-")
+}
+
+// A core selector is a prefix, even when it looks like a complete tag. Expand
+// only prefixes that would otherwise acquire generated handlers.
+func protectGeneratedSelector(section map[string]any, key string, originalTags []string, privatePrefix, publicPrefix string) (bool, error) {
 	var selectors []string
 	switch list := section[key].(type) {
 	case string:
@@ -31,8 +41,8 @@ func protectPoolSelector(section map[string]any, key string, originalTags []stri
 	changed := false
 	var safe []string
 	for _, prefix := range selectors {
-		private := live && (strings.HasPrefix(poolInternalPrefix, prefix) || strings.HasPrefix(prefix, poolInternalPrefix))
-		public := prefix != "xui-pool-" && strings.HasPrefix("xui-pool-", prefix)
+		private := privatePrefix != "" && (strings.HasPrefix(privatePrefix, prefix) || strings.HasPrefix(prefix, privatePrefix))
+		public := publicPrefix != "" && prefix != publicPrefix && strings.HasPrefix(publicPrefix, prefix)
 		if !private && !public {
 			safe = append(safe, prefix)
 			continue
@@ -42,8 +52,8 @@ func protectPoolSelector(section map[string]any, key string, originalTags []stri
 			if tag == "" || !strings.HasPrefix(tag, prefix) {
 				continue
 			}
-			if (live && strings.HasPrefix(poolInternalPrefix, tag)) || strings.HasPrefix("xui-pool-", tag) {
-				return false, fmt.Errorf("outbound tag %q is ambiguous with the internal pool namespace in %s", tag, key)
+			if (privatePrefix != "" && strings.HasPrefix(privatePrefix, tag)) || (publicPrefix != "" && strings.HasPrefix(publicPrefix, tag)) {
+				return false, fmt.Errorf("outbound tag %q is ambiguous with a generated outbound namespace in %s", tag, key)
 			}
 			safe = append(safe, tag)
 		}
@@ -54,7 +64,11 @@ func protectPoolSelector(section map[string]any, key string, originalTags []stri
 	if len(safe) == 0 {
 		// Empty lists are invalid balancers. This reserved full prefix matches
 		// no handler and retains the user's existing empty/fallback behavior.
-		safe = []string{poolInternalPrefix + "no-candidates"}
+		fallback := privatePrefix
+		if fallback == "" {
+			fallback = poolInternalPrefix
+		}
+		safe = []string{fallback + "no-candidates"}
 	}
 	slices.Sort(safe)
 	section[key] = slices.Compact(safe)

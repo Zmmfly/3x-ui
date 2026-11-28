@@ -114,6 +114,8 @@ var monitorScopeAllow = map[string]struct{}{
 var nodeSyncScopeAllow = map[string]map[string]struct{}{
 	"/server/status":               {http.MethodGet: {}},
 	"/inbounds/list":               {http.MethodGet: {}},
+	"/clientEgress/policy":         {http.MethodPost: {}},
+	"/clientEgress/stream":         {http.MethodGet: {}},
 	"/inbounds/add":                {http.MethodPost: {}},
 	"/inbounds/del/:id":            {http.MethodPost: {}},
 	"/inbounds/update/:id":         {http.MethodPost: {}},
@@ -219,6 +221,8 @@ func (a *APIController) initRouter(g *gin.RouterGroup, router http.Handler) {
 	api.Use(middleware.CSRFMiddleware(getRemoteIp))
 
 	api.GET("/openapi.json", ServeOpenAPISpec)
+	api.POST("/clientEgress/policy", saveNodeClientEgress)
+	api.GET("/clientEgress/stream", gin.WrapF(service.ServeNodeClientEgress))
 
 	// Inbounds API
 	inbounds := api.Group("/inbounds")

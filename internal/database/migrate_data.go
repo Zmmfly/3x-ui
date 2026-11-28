@@ -59,6 +59,7 @@ func migrationModels() []any {
 		&model.NodeClientIp{},
 		&model.ClientGlobalTraffic{},
 		&model.NodePendingReset{},
+		&model.NodeClientEgress{},
 		&model.OutboundSubscription{},
 		&model.SubBalancer{},
 		&model.OutboundPool{},

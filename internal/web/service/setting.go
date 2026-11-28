@@ -1761,6 +1761,9 @@ func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears 
 	if err := validateClientEgressSelection(allSetting.DefaultOutboundTag); err != nil {
 		return err
 	}
+	if err := s.checkDefaultClientEgress(allSetting.DefaultOutboundTag); err != nil {
+		return err
+	}
 	preserveTrafficSelection := allSetting.NetworkTrafficMode == ""
 	if err := validateNetworkTrafficSettings(allSetting); err != nil {
 		return err

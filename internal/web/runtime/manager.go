@@ -108,6 +108,14 @@ func (m *Manager) RuntimeFor(nodeID *int) (Runtime, error) {
 	return rt, nil
 }
 
+func (m *Manager) StopClientEgress() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.remotes {
+		r.stopClientEgress()
+	}
+}
+
 func (m *Manager) Local() Runtime { return m.local }
 
 func (m *Manager) RemoteFor(node *model.Node) (*Remote, error) {
@@ -136,6 +144,7 @@ func (m *Manager) RemoteFor(node *model.Node) (*Remote, error) {
 		m.remotes[node.Id] = rt
 		return rt, nil
 	}
+	m.remotes[node.Id].stopClientEgress()
 	rt := NewRemote(cloneRemoteNode(node), m.egressResolver)
 	m.remotes[node.Id] = rt
 	return rt, nil
@@ -172,6 +181,9 @@ func sameRemoteIdentity(a, b *model.Node) bool {
 // only a later call for that node would prune it, and a deleted node never makes one.
 func (m *Manager) InvalidateNode(nodeID int) {
 	m.mu.Lock()
+	if r := m.remotes[nodeID]; r != nil {
+		r.stopClientEgress()
+	}
 	delete(m.remotes, nodeID)
 	m.mu.Unlock()
 	nodeClientsMu.Lock()

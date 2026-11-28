@@ -64,7 +64,11 @@ func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound, templateRou
 			inboundTags = append(inboundTags, ib.Tag)
 		}
 	}
-	if len(inboundTags) == 0 {
+	managedRoutes, err := collectNodeClientEgress(cfg)
+	if err != nil {
+		return err
+	}
+	if len(inboundTags) == 0 && len(managedRoutes) == 0 {
 		return nil
 	}
 	slices.Sort(inboundTags)
@@ -89,9 +93,10 @@ func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound, templateRou
 		route := &routes[len(routes)-1]
 		route.users = append(route.users, b.Email)
 	}
-	if defaultTag != "" {
+	if defaultTag != "" && len(inboundTags) > 0 {
 		routes = append(routes, clientEgressRoute{tag: defaultTag})
 	}
+	routes = append(managedRoutes, routes...)
 	if len(routes) == 0 {
 		return nil
 	}

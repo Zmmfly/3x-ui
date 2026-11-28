@@ -415,6 +415,9 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 	if err != nil {
 		return false, err
 	}
+	if err := checkInboundClientEgress(inbound, clients); err != nil {
+		return false, err
+	}
 	existingClients, err := inboundSvc.GetClients(inbound)
 	if err != nil {
 		return false, err
@@ -762,6 +765,9 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 	}
 	inbound, err := inboundSvc.GetInbound(data.Id)
 	if err != nil {
+		return false, err
+	}
+	if err := checkInboundClientEgress(inbound, clients); err != nil {
 		return false, err
 	}
 	var settings map[string]any

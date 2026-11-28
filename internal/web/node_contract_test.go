@@ -19,6 +19,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/nodeegress"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
@@ -189,6 +190,27 @@ func TestMasterNodeContract(t *testing.T) {
 				}, nil},
 				{"CheckWireguardDevices reads the node's device capability", []string{"CheckWireguardDevices"}, func() error {
 					return master.CheckWireguardDevices(ctx)
+				}, nil},
+				{"CheckClientEgress reads the node's egress capability", []string{"CheckClientEgress"}, func() error {
+					return master.CheckClientEgress(ctx)
+				}, nil},
+				{"SyncClientEgress clears a previously assigned policy", []string{"SyncClientEgress"}, func() error {
+					const channel = "86ab6afd-384e-41d0-b191-23e87887ba75"
+					db := database.GetDB()
+					if err := db.Create(&model.NodeClientEgress{Channel: channel, Routes: "[]"}).Error; err != nil {
+						return err
+					}
+					if err := master.SyncClientEgress(ctx, nodeegress.Policy{Channel: channel}, 0); err != nil {
+						return err
+					}
+					var count int64
+					if err := db.Model(&model.NodeClientEgress{}).Where("channel = ?", channel).Count(&count).Error; err != nil {
+						return err
+					}
+					if count != 0 {
+						return fmt.Errorf("cleared policy still has %d rows", count)
+					}
+					return nil
 				}, nil},
 				{"AddInbound creates the inbound with its clients", []string{"AddInbound"}, func() error {
 					return master.AddInbound(ctx, masterInbound("added", true, "c0", "c1"))
@@ -401,6 +423,7 @@ var remoteMethodsOutsideContract = map[string]string{
 	"RecordAdoptedInbound":  "local fingerprint bookkeeping",
 	"AdoptInboundAlias":     "local alias bookkeeping",
 	"AdoptedInboundAliases": "local alias bookkeeping",
+	"SatelliteTag":          "local alias lookup",
 	"AdvancePushedInbound":  "local fingerprint bookkeeping",
 	"ForgetPushedInbound":   "local fingerprint bookkeeping",
 	"ForgetInbound":         "local bookkeeping for an inbound the node no longer has",

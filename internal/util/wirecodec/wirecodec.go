@@ -33,8 +33,10 @@ const (
 	CapWireguardDevices = "wg-devices"
 	// CapManagedSOCKS5 marks a panel that derives SOCKS accounts from its clients.
 	CapManagedSOCKS5 = "managed-socks5"
+	// CapClientEgress marks a panel that can use the master's assigned exits.
+	CapClientEgress = "client-egress-v1"
 	// NodeCaps is the full CapsHeader value this build advertises.
-	NodeCaps = CapZstd + "," + CapAmneziaWGKernel + "," + CapPreserveClientTraffic + "," + CapWireguardDevices + "," + CapManagedSOCKS5
+	NodeCaps = CapZstd + "," + CapAmneziaWGKernel + "," + CapPreserveClientTraffic + "," + CapWireguardDevices + "," + CapManagedSOCKS5 + "," + CapClientEgress
 
 	// maxDecodeBytes bounds in-memory decompression to defuse a zstd bomb from
 	// an (authenticated) node-API caller.

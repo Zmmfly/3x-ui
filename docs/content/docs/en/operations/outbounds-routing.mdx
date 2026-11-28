@@ -180,6 +180,17 @@ to that default. Clearing the default returns unbound clients to the Xray
 routing template. An explicitly selected node that disappears refuses traffic
 until its tag is available again or you change the selection.
 
+On a managed node, a client's explicit binding takes precedence over the master's
+default. The node relays matching traffic to the master, which selects the exit
+and applies the pool's health and weights. Upstream credentials stay on the master.
+If the relay disconnects, matching connections fail until it reconnects.
+
+Upgrade managed nodes to a version advertising `client-egress-v1` before assigning
+a master exit. The panel rejects a new binding for an older node. Changing the
+master default to an exit also requires every enabled node with an enabled managed
+inbound to support this capability. Clients with neither assignment continue using
+the node's routing template.
+
 ## Routing rules
 
 **Routing rules** decide which outbound (or balancer) each connection uses. Each

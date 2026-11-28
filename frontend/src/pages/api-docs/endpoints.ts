@@ -2098,6 +2098,122 @@ export const sections: readonly Section[] = [
   },
 
   {
+    id: 'client-egress',
+    title: 'Managed node client egress',
+    description:
+      'The master calls these endpoints on nodes advertising client-egress-v1. A node-sync, node-admin or admin bearer token or a verified node mTLS certificate authorizes both operations.',
+    endpoints: [
+      {
+        method: 'POST',
+        path: '/panel/api/clientEgress/policy',
+        summary: 'Replace the routes for one master channel on a managed node.',
+        description:
+          'The JSON body is limited to 8 MiB. Each route ID and each (inbound, user) pair must be unique within the channel. Omit user or send an empty string for the inbound default. An omitted, null or empty routes list clears the policy.',
+        requestSchema: {
+          type: 'object',
+          required: ['channel'],
+          properties: {
+            channel: { type: 'string', format: 'uuid', minLength: 36, maxLength: 36 },
+            routes: {
+              type: 'array',
+              nullable: true,
+              maxItems: 100000,
+              items: {
+                type: 'object',
+                required: ['inbound', 'id'],
+                properties: {
+                  inbound: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'Node inbound tag, up to 1024 bytes.',
+                  },
+                  user: { type: 'string', description: 'Client email, up to 1024 bytes.' },
+                  id: {
+                    type: 'string',
+                    format: 'uuid',
+                    minLength: 36,
+                    maxLength: 36,
+                    description: 'VLESS credential for this route.',
+                  },
+                },
+              },
+            },
+          },
+        },
+        body: '{\n  "channel": "c8d519f8-dd38-4b23-8d2d-909b5fcd5c0a",\n  "routes": [{ "inbound": "inbound-1080", "user": "alice", "id": "cefaf06a-1174-4eb4-960d-f87f8f7f071d" }]\n}',
+        responses: {
+          '200': {
+            description: 'The node reports success or an error saving or applying the policy.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    msg: { type: 'string' },
+                    obj: { nullable: true },
+                  },
+                },
+                example: { success: true, msg: '', obj: null },
+              },
+            },
+          },
+          '400': { description: 'Invalid JSON, invalid policy or oversized request. Empty body.' },
+          '401': { description: 'An invalid bearer token was presented.' },
+          '403': { description: 'The token scope does not permit node synchronization.' },
+        },
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/clientEgress/stream',
+        summary:
+          'Poll the node for one client connection and upgrade to a bidirectional VLESS stream.',
+        params: [
+          {
+            name: 'X-3x-Egress-Channel',
+            in: 'header',
+            type: 'string',
+            desc: 'UUID of an active master channel.',
+          },
+          {
+            name: 'Connection',
+            in: 'header',
+            type: 'string',
+            desc: 'Must include the Upgrade token.',
+          },
+          {
+            name: 'Upgrade',
+            in: 'header',
+            type: 'string',
+            enum: ['xui-client-egress-v1'],
+            desc: 'Requested HTTP/1.1 upgrade protocol.',
+          },
+        ],
+        responses: {
+          '101': {
+            description: 'The connection now carries one VLESS session.',
+            headers: {
+              Connection: { schema: { type: 'string', enum: ['Upgrade'] } },
+              Upgrade: { schema: { type: 'string', enum: ['xui-client-egress-v1'] } },
+            },
+          },
+          '204': {
+            description: 'No client connection arrived within the 12-second poll. Poll again.',
+          },
+          '401': { description: 'An invalid bearer token was presented.' },
+          '403': { description: 'The token scope does not permit node synchronization.' },
+          '404': { description: 'Missing or unknown channel.' },
+          '410': { description: 'The channel closed during the poll.' },
+          '426': { description: 'The required HTTP upgrade headers are missing or invalid.' },
+          '505': {
+            description: 'The server cannot upgrade this connection to a raw HTTP/1.1 stream.',
+          },
+        },
+      },
+    ],
+  },
+
+  {
     id: 'hosts',
     title: 'Hosts',
     description:

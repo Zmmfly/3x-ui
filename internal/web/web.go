@@ -800,6 +800,10 @@ func (s *Server) StopPanelOnly() error {
 
 func (s *Server) stop(stopXray bool, stopTgBot bool) error {
 	s.cancel()
+	if manager := runtime.GetManager(); manager != nil {
+		manager.StopClientEgress()
+	}
+	service.StopNodeClientEgress()
 	var err1 error
 	var err2 error
 	if s.httpServer != nil {

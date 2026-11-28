@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
@@ -116,6 +118,16 @@ func (j *NodeHeartbeatJob) probeOne(n *model.Node) service.HeartbeatPatch {
 		dctx, dcancel := context.WithTimeout(context.Background(), nodeHeartbeatRequestTimeout)
 		j.nodeService.RefreshDescendants(dctx, n)
 		dcancel()
+		if manager := runtime.GetManager(); manager != nil {
+			if rt, e := manager.RemoteFor(n); e == nil {
+				ectx, stop := context.WithTimeout(context.Background(), 12*time.Second)
+				err := j.settingService.SyncNodeClientEgress(ectx, rt, n)
+				stop()
+				if err != nil {
+					logger.Warning("node client egress: ", n.Name, ": ", err)
+				}
+			}
+		}
 	} else {
 		j.nodeService.ClearDescendants(n.Id)
 	}
