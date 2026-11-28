@@ -252,7 +252,9 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		if reflect.DeepEqual(*row, before) {
 			continue
 		}
-		if err := tx.Save(row).Error; err != nil {
+		// Routing is edited on the canonical client. A concurrent inbound
+		// snapshot must never rewrite it from an earlier SELECT.
+		if err := tx.Omit("OutboundTag").Save(row).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&model.ClientRecord{}).

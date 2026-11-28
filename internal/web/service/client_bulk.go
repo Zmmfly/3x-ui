@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -1320,9 +1321,16 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 	seenEmail := make(map[string]struct{}, len(payloads))
 	seenSubID := make(map[string]string, len(payloads))
 
+	validateEgress := sync.OnceValue(validateStoredClientEgressRouter)
 	for i := range payloads {
 		client := payloads[i].Client
 		email := strings.TrimSpace(client.Email)
+		if client.OutboundTag != nil && *client.OutboundTag != "" {
+			if err := validateEgress(); err != nil {
+				skip(email, err.Error())
+				continue
+			}
+		}
 		if email == "" {
 			skip("", "client email is required")
 			continue

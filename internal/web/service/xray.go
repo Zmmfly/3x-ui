@@ -185,6 +185,7 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 	xrayConfig.API = ensureAPIServices(xrayConfig.API)
 	xrayConfig.Policy = ensureStatsPolicy(xrayConfig.Policy)
 	xrayConfig.RouterConfig = stripDisabledRules(xrayConfig.RouterConfig)
+	templateRouting := xrayConfig.RouterConfig
 	// A pasted or restored template can carry pre-#6258 XHTTP keys, a pre-26.10.10 xdns mask or a
 	// pre-26.9.9 quicParams.udpHop, which the core ignores, or a udphop not last, which it cannot dial.
 	xrayConfig.OutboundConfigs = healOutboundStreams(xrayConfig.OutboundConfigs,
@@ -489,7 +490,7 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 
 	// The automatic per-peer IPv6 freedom route is an allow for ordinary
 	// traffic. An explicit client exit or panel default also applies to IPv6.
-	if err := injectClientEgress(xrayConfig, inbounds); err != nil {
+	if err := injectClientEgress(xrayConfig, inbounds, templateRouting); err != nil {
 		return nil, err
 	}
 
@@ -1714,6 +1715,21 @@ func (s *XrayService) tryHotApply(process *xray.Process, newCfg *xray.Config) (a
 		return false, nil
 	}
 	defer hotAPI.Close()
+
+	// Replacing the router is atomic in Xray. If this is the only change, a
+	// rejected rule leaves the previous policy live. Restarting here would
+	// destroy that good core and try to start the refused configuration.
+	handlers := *diff
+	handlers.RoutingConfig = nil
+	if handlers.Empty() {
+		if err := hotAPI.ApplyRoutingConfig(diff.RoutingConfig); err != nil {
+			return false, fmt.Errorf("Xray routing update refused: %w", err)
+		}
+		balancerOverrides.reapply(process, &hotAPI, newCfg)
+		process.SetConfig(newCfg)
+		persistHotConfig(process)
+		return true, nil
+	}
 
 	staged, relayErr := reconcileTuicHotConfig(&hotAPI, oldCfg, newCfg, diff.TuicRelayChanges)
 	defer staged.finish()

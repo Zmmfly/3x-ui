@@ -209,6 +209,9 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 	// A repeated id adds nothing but another copy of the client held through the fan-out.
 	payload.InboundIds = uniqueInts(payload.InboundIds)
 	client := payload.Client
+	if err := validateClientEgressSelection(client.OutboundTag); err != nil {
+		return false, err
+	}
 	if strings.TrimSpace(client.Email) == "" {
 		return false, common.NewError("client email is required")
 	}
@@ -698,6 +701,9 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 // keepInboundFlows: the caller sent no flow, so every inbound keeps its own and an
 // unlinked record keeps its stored one.
 func (s *ClientService) update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, keepInboundFlows bool, inboundFilter []int) (bool, error) {
+	if err := validateClientEgressSelection(updated.OutboundTag); err != nil {
+		return false, err
+	}
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err

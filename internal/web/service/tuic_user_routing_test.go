@@ -145,17 +145,7 @@ func TestTuicUserRoutingDoesNotDoubleCountTraffic(t *testing.T) {
 	if err != nil || len(instances) != 1 {
 		t.Fatalf("desired TUIC instances = %v, error %v", instances, err)
 	}
-	server, err := tuic.NewServer(instances[0], &tuic.SocksRelay{
-		Gate: tuic.ManagedRelayGate(tuic.SOCKSPortForInbound(ib.Id)), InboundID: ib.Id,
-		Addr: fmt.Sprintf("127.0.0.1:%d", tuic.SOCKSPortForInbound(ib.Id)), Password: tuic.SocksPassword(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := server.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
+	server := startTuicRouteServer(t, instances[0])
 	for _, credentials := range []struct{ email, password string }{
 		{"unknown@test", tuic.SocksPassword()}, {clients[0].Email, "wrong-password"},
 	} {
@@ -244,6 +234,36 @@ func TestTuicUserRoutingDoesNotDoubleCountTraffic(t *testing.T) {
 	}
 
 	t.Run("replacement-window", func(t *testing.T) { verifyTuicReplacementWindow(t, cfg, apiPort, ib, server, clients) })
+
+	t.Run("panel-client-binding", func(t *testing.T) {
+		if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", clients[0].Email).
+			UpdateColumn("outbound_tag", "fallback").Error; err != nil {
+			t.Fatal(err)
+		}
+		next, err := (&XrayService{}).GetXrayConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		api := &xray.XrayAPI{}
+		if err := api.Init(apiPort); err != nil {
+			t.Fatal(err)
+		}
+		defer api.Close()
+		if err := api.ApplyRoutingConfig(next.RouterConfig); err != nil {
+			t.Fatal(err)
+		}
+		peer := connectTuicRoutingClient(t, instances[0], clients[0])
+		for _, mode := range []string{"tcp", "native", "quic"} {
+			probeTuicRoute(t, peer, mode, "fallback:"+tuicRoutingProbe)
+		}
+		if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", clients[0].Email).
+			UpdateColumn("outbound_tag", "").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := api.ApplyRoutingConfig(cfg.RouterConfig); err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	verifyTuicHotUserUpdates(t, cfg, apiPort, ib, server, clients, counters)
 
@@ -451,6 +471,23 @@ func verifyTuicHotUserUpdates(t *testing.T, initial *xray.Config, apiPort int, i
 			before = after
 		})
 	}
+}
+
+func startTuicRouteServer(t *testing.T, inst tuic.Instance) *tuic.Server {
+	t.Helper()
+	port := tuic.SOCKSPortForInbound(inst.Id)
+	server, err := tuic.NewServer(inst, &tuic.SocksRelay{
+		Gate: tuic.ManagedRelayGate(port), InboundID: inst.Id,
+		Addr: fmt.Sprintf("127.0.0.1:%d", port), Password: tuic.SocksPassword(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	return server
 }
 
 func connectTuicRoutingClient(t *testing.T, inst tuic.Instance, user model.Client) *quic.Conn {

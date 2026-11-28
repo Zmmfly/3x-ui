@@ -353,7 +353,11 @@ jobs:
                       TestEgressPoolWeightedTCPAndUDPRealCore \
                       TestCompiledPoolAndClashNodeUseIndependentUpstreams \
                       TestMihomoChainCallbacksReachSeparateXrayParents \
-                      TestAWGPeerChainThroughXray_E2E; do
+                      TestAWGPeerChainThroughXray_E2E \
+                      TestClientEgressAcrossNativeProtocols \
+                      TestClientEgressTUICPool \
+                      TestClientEgressUserspaceAmneziaWGRelay \
+                      TestRejectedRoutingReloadKeepsServingPreviousPolicy; do
             if ! grep -Fq -- "--- PASS: $test " /tmp/xray-e2e.log; then
               echo "Expected $test to pass against the bundled cores" >&2
               exit 1

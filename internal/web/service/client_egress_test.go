@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,8 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/infra/conf"
+	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -99,27 +97,7 @@ func TestClientOutboundBindingLive(t *testing.T) {
 		}
 		return cfg
 	}
-	var parsed conf.Config
-	if err := json.Unmarshal(mustJSON(t, config()), &parsed); err != nil {
-		t.Fatal(err)
-	}
-	built, err := parsed.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
-	instance, err := core.New(built)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = instance.Close() })
-	if err := instance.Start(); err != nil {
-		t.Fatal(err)
-	}
-	api := &xray.XrayAPI{}
-	if err := api.Init(apiPort); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(api.Close)
+	api := startIsolationCore(t, config())
 	reload := func() {
 		t.Helper()
 		if err := api.ApplyRoutingConfig(config().RouterConfig); err != nil {
@@ -188,4 +166,140 @@ func TestClientOutboundBindingLive(t *testing.T) {
 	reload()
 	probe(ib, "una", 1234, "legacy")
 	probe(ib, owner, 1234, "legacy")
+
+	reloadAccount := func() {
+		t.Helper()
+		cfg := config()
+		for _, handler := range cfg.InboundConfigs {
+			if handler.Tag != ib.Tag {
+				continue
+			}
+			if err := api.DelInbound(handler.Tag); err != nil {
+				t.Fatal(err)
+			}
+			if err := api.AddInbound(mustJSON(t, handler)); err != nil {
+				t.Fatal(err)
+			}
+			if err := api.ApplyRoutingConfig(cfg.RouterConfig); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		t.Fatalf("missing managed SOCKS5 listener %s", ib.Tag)
+	}
+	update(`{"outboundTag":"sub-node","email":"renamed"}`)
+	reloadAccount()
+	probe(ib, owner, 1234, "")
+	probe(ib, "renamed", 1234, "sub-node")
+	if _, err := clients.DeleteByEmail(inbounds, "renamed", false); err != nil {
+		t.Fatal(err)
+	}
+	reloadAccount()
+	probe(ib, "renamed", 1234, "")
+	probe(ib, "una", 1234, "legacy")
+}
+
+func TestClientEgressLuaRejectionKeepsRunningCore(t *testing.T) {
+	setupBulkDB(t)
+	restore := isNeedXrayReconcile.Load()
+	t.Cleanup(func() { isNeedXrayReconcile.Store(restore) })
+	svc := &SettingService{}
+	process, port := startBalancerTestXray(t, balancerTestConfig{outbounds: allBalancerTestOutbounds})
+	ib := mkInbound(t, freeLoopbackPort(t), model.Mixed, "{}")
+	if err := (&ClientService{}).SyncInbound(nil, ib.Id, []model.Client{{Email: "bound", Enable: true, OutboundTag: new("chosen")}}); err != nil {
+		t.Fatal(err)
+	}
+	candidate := *process.GetConfig()
+	candidate.Policy, candidate.Stats = []byte("{}"), []byte("{}")
+	candidate.RouterConfig = []byte(`{"script":"return 'manual'"}`)
+	if err := svc.saveSetting("xrayTemplateConfig", string(mustJSON(t, candidate))); err != nil {
+		t.Fatal(err)
+	}
+	clients := &ClientService{}
+	if _, err := clients.UpdateByEmailJSON(&InboundService{}, "bound", []byte(`{"outboundTag":"another"}`)); err == nil || !strings.Contains(err.Error(), "routing script") {
+		t.Fatalf("binding update accepted an active Lua router: %v", err)
+	}
+	if row, err := clients.GetRecordByEmail(nil, "bound"); err != nil || row.OutboundTag != "chosen" {
+		t.Fatalf("rejected binding changed: %v %v", row, err)
+	}
+	all, err := svc.GetAllSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all.DefaultOutboundTag = new("another")
+	if err := svc.UpdateAllSetting(all, SecretClears{}); err == nil || !strings.Contains(err.Error(), "routing script") {
+		t.Fatalf("default update accepted an active Lua router: %v", err)
+	}
+	if got, err := svc.GetDefaultOutboundTag(); err != nil || got != "" {
+		t.Fatalf("rejected default changed: %q %v", got, err)
+	}
+	for _, force := range []bool{false, true} {
+		err := (&XrayService{}).RestartXray(force)
+		if err == nil || !strings.Contains(err.Error(), "routing script") || process != currentXrayProcess() || !process.IsRunning() {
+			t.Fatalf("rejected standalone Lua candidate changed the running process: %v", err)
+		}
+		if _, err := liveBalancerInfo(process, "b1"); err != nil {
+			t.Fatalf("previous Xray on port %d stopped handling requests: %v", port, err)
+		}
+	}
+}
+
+func TestClientEgressSnapshotCannotRestoreAnOlderBinding(t *testing.T) {
+	setupBulkDB(t)
+	db := database.GetDB()
+	ib := mkInbound(t, freeLoopbackPort(t), model.VLESS, "{}")
+	client := model.Client{Email: "alice", ID: "11111111-1111-4111-8111-111111111111", Enable: true, OutboundTag: new("previous")}
+	svc := &ClientService{}
+	if err := svc.SyncInbound(nil, ib.Id, []model.Client{client}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Interleave an explicit binding edit between the snapshot's SELECT and
+	// Save, exactly when a PostgreSQL read-committed transaction can observe it.
+	injected := false
+	const callback = "test:change-client-binding"
+	if err := db.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+		rec, ok := tx.Statement.Dest.(*model.ClientRecord)
+		if !injected && ok && rec.Email == client.Email {
+			injected = true
+			if err := tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE clients SET outbound_tag = ? WHERE id = ?", "updated", rec.Id).Error; err != nil {
+				_ = tx.AddError(err)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(callback) })
+	client.Comment = "new quota note"
+	client.UpdatedAt = time.Now().UnixMilli()
+	if err := svc.SyncInbound(nil, ib.Id, []model.Client{client}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.GetRecordByEmail(nil, client.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !injected || got.OutboundTag != "updated" || got.Comment != client.Comment {
+		t.Fatalf("intervening edit %v, persisted outbound %q, comment %q", injected, got.OutboundTag, got.Comment)
+	}
+}
+
+func TestRejectedRoutingReloadKeepsServingPreviousPolicy(t *testing.T) {
+	previous := isNeedXrayReconcile.Load()
+	t.Cleanup(func() { isNeedXrayReconcile.Store(previous) })
+	cfg := balancerTestConfig{outbounds: allBalancerTestOutbounds}.build(t, freeLoopbackPort(t))
+	_, process, _ := localRuntimeOnCore(t, cfg)
+	previousRoute, err := routeFor(process, 7777)
+	if err != nil || previousRoute == "" {
+		t.Fatalf("initial route %q: %v", previousRoute, err)
+	}
+	candidate := *cfg
+	candidate.RouterConfig = []byte(`{"domainStrategy":"AsIs","rules":[{"network":"tcp","balancerTag":"missing-balancer"}]}`)
+	applied, err := (&XrayService{}).tryHotApply(process, &candidate)
+	if applied || err == nil || !strings.Contains(err.Error(), "missing-balancer") || process.GetConfig() != cfg {
+		t.Fatalf("candidate replaced the old config or requested a restart: %t %v", applied, err)
+	}
+	if rule, err := routeFor(process, 7777); err != nil || !strings.HasPrefix(rule, "proxy-") {
+		t.Fatalf("original balancer stopped serving: %q %v", rule, err)
+	}
 }

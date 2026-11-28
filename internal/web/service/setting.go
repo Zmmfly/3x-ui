@@ -1758,6 +1758,9 @@ type SecretClears struct {
 }
 
 func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears SecretClears) error {
+	if err := validateClientEgressSelection(allSetting.DefaultOutboundTag); err != nil {
+		return err
+	}
 	preserveTrafficSelection := allSetting.NetworkTrafficMode == ""
 	if err := validateNetworkTrafficSettings(allSetting); err != nil {
 		return err

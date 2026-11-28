@@ -10,6 +10,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -21,7 +22,42 @@ type clientEgressRoute struct {
 	users   []string
 }
 
-func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound) error {
+// A restored template can use standalone Lua. Check before any pool or bridge
+// projection appends rules that would otherwise make a valid script look stale.
+func checkClientEgressRouter(raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var routing map[string]any
+	if err := json.Unmarshal(raw, &routing); err != nil {
+		return err
+	}
+	if script, _ := routing["script"].(string); script != "" && !routingScriptRefused(routing) {
+		return errors.New("client outbound routing requires a rules-based Xray router: a routing script is configured")
+	}
+	return nil
+}
+
+func validateClientEgressSelection(tag *string) error {
+	if tag == nil || *tag == "" {
+		return nil
+	}
+	return validateStoredClientEgressRouter()
+}
+
+func validateStoredClientEgressRouter() error {
+	raw, err := (&SettingService{}).GetXrayConfigTemplate()
+	if err != nil {
+		return err
+	}
+	var template struct{ Routing json_util.RawMessage }
+	if err := json.Unmarshal([]byte(raw), &template); err != nil {
+		return err
+	}
+	return checkClientEgressRouter(stripDisabledRules(template.Routing))
+}
+
+func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound, templateRouting []byte) error {
 	var inboundTags []string
 	for _, ib := range inbounds {
 		if ib.Enable && ib.NodeID == nil && ib.Tag != "" {
@@ -60,6 +96,10 @@ func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound) error {
 		return nil
 	}
 
+	if err := checkClientEgressRouter(templateRouting); err != nil {
+		return err
+	}
+
 	routing := map[string]any{}
 	if len(cfg.RouterConfig) > 0 {
 		if err := json.Unmarshal(cfg.RouterConfig, &routing); err != nil {
@@ -68,9 +108,6 @@ func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound) error {
 	}
 	if routing == nil {
 		routing = map[string]any{}
-	}
-	if script, _ := routing["script"].(string); script != "" && !routingScriptRefused(routing) {
-		return errors.New("client outbound routing requires a rules-based Xray router; a routing script is configured")
 	}
 
 	var outbounds []json.RawMessage
