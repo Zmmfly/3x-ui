@@ -111,7 +111,7 @@ func TestMTProtoThroughManagedPanel(t *testing.T) {
 	check := func(client model.Client, want string) {
 		t.Helper()
 		eventually(t, 60*time.Second, client.Email+" reaches "+want, func() (bool, string) {
-			got, err := testwire.Request(addr, client.Secret)
+			got, err := testwire.Request(t.Context(), addr, client.Secret)
 			return err == nil && got == want, fmt.Sprintf("marker=%q err=%v", got, err)
 		})
 		t.Logf("%s reached %s", client.Email, want)
@@ -139,7 +139,7 @@ func TestMTProtoThroughManagedPanel(t *testing.T) {
 	verifyOffline := func() {
 		t.Helper()
 		eventually(t, 45*time.Second, "satellite authenticates the account while the master is down", func() (bool, string) {
-			marker, err := testwire.Request(addr, pinned.Secret)
+			marker, err := testwire.Request(t.Context(), addr, pinned.Secret)
 			if err == nil {
 				t.Fatalf("offline master allowed %s to use exit %q", pinned.Email, marker)
 			}

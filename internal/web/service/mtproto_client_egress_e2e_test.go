@@ -184,7 +184,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 		var err error
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
-			got, err = testwire.Request(addr, client.Secret)
+			got, err = testwire.Request(t.Context(), addr, client.Secret)
 			if !errors.Is(err, syscall.ECONNREFUSED) {
 				break
 			}
@@ -223,7 +223,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 	checkRoute(users[1], "east")
 	checkRoute(users[0], "west")
 	checkRoute(users[2], "east")
-	if _, err := testwire.Request(addr, oldSecret); err == nil {
+	if _, err := testwire.Request(t.Context(), addr, oldSecret); err == nil {
 		t.Fatal("reloaded MTProto sidecar admitted the replaced client secret")
 	}
 	traffic, _ := manager.CollectTraffic()
@@ -244,7 +244,7 @@ func TestMTProtoClientEgress(t *testing.T) {
 	}
 	update(users[2].Email, map[string]any{"totalGB": 1})
 	applySidecar()
-	if _, err := testwire.Request(addr, users[2].Secret); err == nil {
+	if _, err := testwire.Request(t.Context(), addr, users[2].Secret); err == nil {
 		t.Fatal("native MTProto quota accepted traffic after the allowance was exhausted")
 	}
 	checkRoute(users[0], "west")

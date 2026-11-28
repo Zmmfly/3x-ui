@@ -3,6 +3,7 @@ package testwire
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -28,12 +29,12 @@ import (
 var ErrNoReply = errors.New("reading MTProto resPQ")
 
 // Request sends req_pq_multi and returns the DC marker from the matching resPQ response.
-func Request(addr, secret string) (string, error) {
+func Request(ctx context.Context, addr, secret string) (string, error) {
 	decoded, err := hex.DecodeString(secret)
 	if err != nil || len(decoded) <= 17 || decoded[0] != 0xee {
 		return "", fmt.Errorf("invalid FakeTLS fixture secret")
 	}
-	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return "", err
 	}
