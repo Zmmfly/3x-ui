@@ -26,13 +26,6 @@ case $1 in
         exit 1
         ;;
 esac
-case $PLATFORM in
-    amd64) XRAY_ZIP="64" ;;
-    arm64) XRAY_ZIP="arm64-v8a" ;;
-    armv7) XRAY_ZIP="arm32-v7a" ;;
-    armv6) XRAY_ZIP="arm32-v6" ;;
-    386) XRAY_ZIP="32" ;;
-esac
 # The panel looks binaries up by GOARCH; on arm Xray's is "arm32"
 # (internal/xray/process.go) and mtg's plain "arm", as install.sh renames them.
 case $PLATFORM in
@@ -48,11 +41,8 @@ esac
 mkdir -p build/bin
 sh scripts/install-mihomo.sh "linux-${PLATFORM}" build/bin
 ./scripts/build-mtg.sh linux "$PLATFORM" "build/bin/$MTG_BIN"
+./scripts/build-xray.sh linux "$PLATFORM" "build/bin/$XRAY_BIN" --with-notices
 cd build/bin
-curl -sfLRO "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ZIP}.zip"
-unzip "Xray-linux-${XRAY_ZIP}.zip"
-rm -f "Xray-linux-${XRAY_ZIP}.zip" geoip.dat geosite.dat
-mv xray "${XRAY_BIN}"
 curl -sfLRO https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
 curl -sfLRO https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
 curl -sfLRo geoip_IR.dat https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat

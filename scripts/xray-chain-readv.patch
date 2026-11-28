@@ -1,0 +1,22 @@
+diff --git a/proxy/proxy.go b/proxy/proxy.go
+--- a/proxy/proxy.go
++++ b/proxy/proxy.go
+@@ -744,12 +744,14 @@
+ 	if !ok || readerConn == nil || writerConn == nil {
+ 		return readV(ctx, reader, writer, timer, readCounter)
+ 	}
++	outbounds := session.OutboundsFromContext(ctx)
++	// A dialerProxy dispatches through a pipe while the outer protocol can
++	// still be handshaking. Only a single handler can splice the raw sockets.
++	if len(outbounds) != 1 {
++		return readV(ctx, reader, writer, timer, readCounter)
++	}
+ 	inbound := session.InboundFromContext(ctx)
+ 	if inbound == nil || inbound.CanSpliceCopy == 3 {
+-		return readV(ctx, reader, writer, timer, readCounter)
+-	}
+-	outbounds := session.OutboundsFromContext(ctx)
+-	if len(outbounds) == 0 {
+ 		return readV(ctx, reader, writer, timer, readCounter)
+ 	}
+ 	for _, ob := range outbounds {

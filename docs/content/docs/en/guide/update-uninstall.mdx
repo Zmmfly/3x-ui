@@ -86,6 +86,17 @@ Updating preserves your database and settings. Take a
   `x-ui` update commands.
 </Callout>
 
+### Xray in Linux packages and Docker images
+
+The bundled core uses Xray v26.11.9. When a TCP connection passes through
+multiple outbound handlers, it uses buffered forwarding so each handler can
+finish its handshake. A single outbound retains the upstream TCP splice fast
+path. `xray version` identifies this build as `676eaf6-3xui`.
+
+Selecting an Xray version on the dashboard installs the official upstream
+binary and uses that version’s forwarding behavior. Reinstall the Linux panel
+package or recreate the container from its image to restore the bundled core.
+
 ## Uninstalling
 
 Menu option **6** or `x-ui uninstall`. It stops and disables the service, removes

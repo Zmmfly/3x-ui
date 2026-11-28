@@ -57,28 +57,45 @@ test-go: dist-stub ## Go tests (shuffle, no cache)
 # internal/web/service runs ~10x slower under -race and overruns go test's 10m default.
 race: dist-stub ## Go tests with the race detector (needs a C compiler)
 	go test -race -shuffle=on -count=1 -timeout 25m $(GO_PKGS)
+ifeq ($(shell go env GOOS),linux)
+	$(MAKE) xray-chain-race
+endif
+
+.PHONY: xray-chain-race
+XRAY_E2E_RACE_BIN = $(CURDIR)/.cache/xray-e2e/xray-race$(shell go env GOEXE)
+xray-chain-race: dist-stub ## Exercise Linux chained TCP with a race-instrumented packaged Xray
+	scripts/build-xray.sh "$(shell go env GOOS)" "$(shell go env GOARCH)" "$(XRAY_E2E_RACE_BIN)" --race
+	@set -eo pipefail; log=$$(mktemp); trap 'rm -f "$$log"' EXIT; \
+		tests=(TestNativeSOCKSFreedomDialerProxy TestPoolUpstreamTraversesScopedMemberOnly); \
+		pattern=$$(IFS='|'; echo "$${tests[*]}"); \
+		XRAY_E2E_BINARY="$(XRAY_E2E_RACE_BIN)" go test -race -shuffle=on -count=1 -timeout 10m \
+			-run "^($$pattern)$$" -v ./internal/web/service | tee "$$log"; \
+		for test in "$${tests[@]}"; do \
+			grep -Fq -- "--- PASS: $$test " "$$log" || { echo "Missing race test result for $$test" >&2; exit 1; }; \
+		done
+
+.PHONY: xray-e2e-binary
+XRAY_E2E_BIN = $(CURDIR)/.cache/xray-e2e/xray$(shell go env GOEXE)
+xray-e2e-binary:
+	scripts/build-xray.sh "$(shell go env GOOS)" "$(shell go env GOARCH)" "$(XRAY_E2E_BIN)"
 
 .PHONY: node-e2e
 # Real panel processes and the pinned Xray core; test-go skips these scenarios.
 NODE_E2E_BIN = $(CURDIR)/.cache/node-e2e/x-ui$(shell go env GOEXE)
-node-e2e: dist-stub ## Exercise panel APIs, node sync and SOCKS traffic end to end
-	go build -o $(NODE_E2E_BIN) .
-	go build -o $(XRAY_E2E_BIN) github.com/xtls/xray-core/main
-	XUI_NODE_E2E_BINARY=$(NODE_E2E_BIN) XRAY_E2E_BINARY=$(XRAY_E2E_BIN) go test -count=1 -timeout 20m -v ./internal/nodee2e/
+node-e2e: dist-stub xray-e2e-binary ## Exercise panel APIs, node sync and SOCKS traffic end to end
+	go build -o "$(NODE_E2E_BIN)" .
+	XUI_NODE_E2E_BINARY="$(NODE_E2E_BIN)" XRAY_E2E_BINARY="$(XRAY_E2E_BIN)" go test -count=1 -timeout 20m -v ./internal/nodee2e/
 
 .PHONY: xray-e2e
 # The core pinned in go.mod as a real child process; test-go only runs these as skips.
-XRAY_E2E_BIN = $(CURDIR)/.cache/xray-e2e/xray$(shell go env GOEXE)
 XRAY_E2E_PKGS = $(shell grep -rl --include='*_test.go' 'Getenv("XRAY_E2E_BINARY")' internal | xargs -n1 dirname | sort -u | sed 's|^|./|')
-xray-e2e: dist-stub ## Real-core tests against the xray-core pinned in go.mod
-	go build -o $(XRAY_E2E_BIN) github.com/xtls/xray-core/main
-	XRAY_E2E_BINARY=$(XRAY_E2E_BIN) go test -count=1 -timeout 20m -v $(XRAY_E2E_PKGS)
+xray-e2e: dist-stub xray-e2e-binary ## Real-core tests against the xray-core pinned in go.mod
+	XRAY_E2E_BINARY="$(XRAY_E2E_BIN)" go test -count=1 -timeout 20m -v $(XRAY_E2E_PKGS)
 
 .PHONY: mtproto-e2e
 MTG_E2E_BIN = $(CURDIR)/.cache/mtproto-e2e/mtg$(shell go env GOEXE)
-mtproto-e2e: dist-stub ## Test per-client MTProto routing with the packaged sidecar
+mtproto-e2e: dist-stub xray-e2e-binary ## Test per-client MTProto routing with the packaged sidecar
 	scripts/build-mtg.sh "$(shell go env GOOS)" "$(shell go env GOARCH)" "$(MTG_E2E_BIN)"
-	go build -o "$(XRAY_E2E_BIN)" github.com/xtls/xray-core/main
 	MTG_E2E_BINARY="$(MTG_E2E_BIN)" XRAY_E2E_BINARY="$(XRAY_E2E_BIN)" go test -count=1 -run '^TestMTProtoClientEgress$$' -v ./internal/web/service
 
 .PHONY: test-fe

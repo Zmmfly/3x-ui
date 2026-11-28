@@ -13,6 +13,8 @@ on:
       - "scripts/install-mihomo.sh"
       - "scripts/build-mtg.sh"
       - "scripts/mtg-client-egress.patch"
+      - "scripts/build-xray.sh"
+      - "scripts/xray-chain-readv.patch"
       - "deploy/test/installer-panel-port.sh"
       - ".github/workflows/ci.yml"
   push:
@@ -29,6 +31,8 @@ on:
       - "scripts/install-mihomo.sh"
       - "scripts/build-mtg.sh"
       - "scripts/mtg-client-egress.patch"
+      - "scripts/build-xray.sh"
+      - "scripts/xray-chain-readv.patch"
       - "deploy/test/installer-panel-port.sh"
       - ".github/workflows/ci.yml"
 
@@ -303,13 +307,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Stub internal/web/dist for go:embed
-        run: mkdir -p internal/web/dist && touch internal/web/dist/.gitkeep
-      - name: Race + shuffle
-        run: |
-          go list ./... | grep -v '/frontend/node_modules/' > /tmp/go-packages.txt
-          # internal/web/service runs ~10x slower under -race and overruns the 10m default.
-          go test -race -shuffle=on -count=1 -timeout 25m $(cat /tmp/go-packages.txt)
+      - name: Race + shuffle and packaged Xray chains
+        run: make race
 
   # A real master and node panel, each its own process, driven through node sync.
   # A SKIP here means the binary was never handed over, so it fails the job.
@@ -366,6 +365,8 @@ jobs:
                       TestOutboundClashConcurrentRefreshAndProviderBudget \
                       TestEgressPoolWeightedTCPAndUDPRealCore \
                       TestCompiledPoolAndClashNodeUseIndependentUpstreams \
+                      TestNativeSOCKSFreedomDialerProxy \
+                      TestPoolUpstreamTraversesScopedMemberOnly \
                       TestMihomoChainCallbacksReachSeparateXrayParents \
                       TestAWGPeerChainThroughXray_E2E \
                       TestClientEgressAcrossNativeProtocols \
@@ -443,7 +444,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: |
-          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh scripts/install-mihomo.sh scripts/build-mtg.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
+          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh scripts/install-mihomo.sh scripts/build-mtg.sh scripts/build-xray.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
           shellcheck --severity=error install.sh update.sh x-ui.sh
       - name: Installer panel port regression tests
         run: bash deploy/test/installer-panel-port.sh

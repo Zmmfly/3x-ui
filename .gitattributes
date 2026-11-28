@@ -2,4 +2,4 @@
 # files compare bytes, so a CRLF working copy fails them.
 * text=auto eol=lf
 # Unified diff context lines start with a space, including before Go indentation.
-scripts/mtg-client-egress.patch whitespace=-blank-at-eol,-space-before-tab
+scripts/*.patch whitespace=-blank-at-eol,-space-before-tab
