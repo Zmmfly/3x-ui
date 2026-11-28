@@ -2296,6 +2296,7 @@
         "tagRequired": "Tag is required",
         "tagPlaceholder": "unique-tag",
         "localIpPlaceholder": "local IP",
+        "poolUpstreamHint": "This upstream applies to connections through this pool and takes precedence over the upstream set on each member. Using a member directly keeps its own upstream.",
         "dialerProxyPlaceholder": "Select an outbound to chain through",
         "dialerProxyHint": "Dial this outbound through another outbound (by tag) to build a proxy chain. Leave empty to connect directly.",
         "dialerProxyMissing": "No outbound with this tag is available to chain through.",

@@ -59,6 +59,15 @@ func (*EgressPoolService) Policy() (model.OutboundPoolPolicy, error) {
 	return poolPolicy(database.GetDB())
 }
 
+// Lock the same row before changing graph edges in pool and template transactions.
+func lockPoolPolicy(tx *gorm.DB) (model.OutboundPoolPolicy, error) {
+	defaults := model.OutboundPoolPolicy{Id: 1, ProbeInterval: defaultPoolProbeSeconds, SubscriptionIds: []int{}}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&defaults).Error; err != nil {
+		return defaults, err
+	}
+	return poolPolicy(tx.Clauses(clause.Locking{Strength: "UPDATE"}))
+}
+
 func (*EgressPoolService) List() ([]model.OutboundPool, error) {
 	return listOutboundPools(database.GetDB())
 }
@@ -208,6 +217,24 @@ func (s *EgressPoolService) State() (*EgressPoolState, error) {
 }
 
 func insertPool(tx *gorm.DB, pool model.OutboundPool, occupied map[string]bool) (*model.OutboundPool, error) {
+	// The inventory was collected before acquiring the policy row lock. An
+	// operator may have saved a template with a pool-like tag in the meantime.
+	var stored model.Setting
+	if err := tx.Select("value").Where("key = ?", "xrayTemplateConfig").Find(&stored).Error; err != nil {
+		return nil, err
+	}
+	if needsPoolTagValidation(stored.Value) {
+		var current poolTemplateTags
+		if err := json.Unmarshal([]byte(stored.Value), &current); err != nil {
+			return nil, err
+		}
+		for tag := range current.occupiedTags() {
+			if strings.HasPrefix(tag, poolInternalPrefix) {
+				return nil, fmt.Errorf("tag %q conflicts with the internal outbound pool namespace", tag)
+			}
+			occupied[tag] = true
+		}
+	}
 	for {
 		pool.Id = 0
 		if err := tx.Create(&pool).Error; err != nil {
@@ -253,28 +280,39 @@ func (*EgressPoolService) Save(id int, name string, members []string) (*model.Ou
 	}
 	var saved *model.OutboundPool
 	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if _, err := lockPoolPolicy(tx); err != nil {
+			return err
+		}
 		pool := model.OutboundPool{Name: name, Members: members}
 		if id == 0 {
 			var err error
 			saved, err = insertPool(tx, pool, occupied)
+			if err != nil {
+				return err
+			}
+		} else {
+			res := tx.Model(&model.OutboundPool{}).Where("id = ? AND region IS NULL", id).Select("Name", "Members").Updates(&pool)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errors.New("manual outbound pool not found")
+			}
+			pool.Id, pool.Tag = id, model.OutboundPoolTag(id)
+			saved = &pool
+		}
+		edges, err := OutboundPoolChainMembers(tx)
+		if err != nil {
 			return err
 		}
-		res := tx.Model(&model.OutboundPool{}).Where("id = ? AND region IS NULL", id).Select("Name", "Members").Updates(&pool)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return errors.New("manual outbound pool not found")
-		}
-		pool.Id, pool.Tag = id, model.OutboundPoolTag(id)
-		saved = &pool
-		return nil
+		return ValidateOutboundPoolChainMembers(tx, edges)
 	})
-	if err == nil {
-		(&XrayService{}).SetToNeedReconcile()
-		websocket.BroadcastInvalidate(websocket.MessageTypeOutboundPools)
+	if err != nil {
+		return nil, err
 	}
-	return saved, err
+	(&XrayService{}).SetToNeedReconcile()
+	websocket.BroadcastInvalidate(websocket.MessageTypeOutboundPools)
+	return saved, nil
 }
 
 func (*EgressPoolService) Delete(id int) error {
@@ -372,7 +410,6 @@ func autoRegionIncludes(policy model.OutboundPoolPolicy, subscriptionID int) boo
 }
 
 func syncPoolRegions(tx *gorm.DB, policy model.OutboundPoolPolicy, nodes []EgressPoolNode, occupied map[string]bool, health map[string]model.OutboundHealth) (bool, error) {
-	changed := false
 	members := make(map[string][]string)
 	for _, node := range nodes {
 		h := health[node.Tag]
@@ -381,34 +418,49 @@ func syncPoolRegions(tx *gorm.DB, policy model.OutboundPoolPolicy, nodes []Egres
 		}
 		members[h.Country] = append(members[h.Country], node.Tag)
 	}
-	var countries []model.OutboundPool
-	if err := tx.Where("region IS NOT NULL").Find(&countries).Error; err != nil {
+	pools, err := listOutboundPools(tx)
+	if err != nil {
+		return false, err
+	}
+	edges := make(map[string][]string, len(pools))
+	countries := make(map[string]model.OutboundPool)
+	for _, pool := range pools {
+		if pool.Region == nil {
+			edges[pool.Tag] = pool.Members
+		} else {
+			countries[*pool.Region] = pool
+		}
+	}
+	changed := false
+	for _, region := range slices.Sorted(maps.Keys(members)) {
+		if _, exists := countries[region]; exists {
+			continue
+		}
+		pool, err := insertPool(tx, model.OutboundPool{Name: region, Region: &region, Members: []string{}}, occupied)
+		if err != nil {
+			return false, err
+		}
+		countries[region] = *pool
+		changed = true
+	}
+	regionalTags := make(map[string]bool, len(countries))
+	for region, pool := range countries {
+		edges[pool.Tag] = members[region]
+		regionalTags[pool.Tag] = true
+	}
+	if err := PruneRegionalPoolCycles(tx, edges, regionalTags); err != nil {
 		return false, err
 	}
 	for _, pool := range countries {
-		region := *pool.Region
-		desired := members[region]
-		if !slices.Equal(desired, pool.Members) {
-			changed = true
+		if desired := edges[pool.Tag]; !slices.Equal(desired, pool.Members) {
 			pool.Members = append([]string{}, desired...)
 			if err := tx.Model(&pool).Select("Members").Updates(&pool).Error; err != nil {
 				return false, err
 			}
-		}
-		delete(members, region)
-	}
-	var created []string
-	for region := range members {
-		created = append(created, region)
-	}
-	slices.Sort(created)
-	for _, region := range created {
-		pool := model.OutboundPool{Name: region, Region: &region, Members: members[region]}
-		if _, err := insertPool(tx, pool, occupied); err != nil {
-			return false, err
+			changed = true
 		}
 	}
-	return changed || len(created) > 0, nil
+	return changed, nil
 }
 
 func hasPoolRegion(h model.OutboundHealth) bool {
@@ -436,11 +488,7 @@ func (s *EgressPoolService) ApplyHealth(observations []model.OutboundHealth) err
 	weightsChanged := false
 	regionsChanged := false
 	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
-		defaults := model.OutboundPoolPolicy{Id: 1, ProbeInterval: defaultPoolProbeSeconds, SubscriptionIds: []int{}}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&defaults).Error; err != nil {
-			return err
-		}
-		policy, err := poolPolicy(tx.Clauses(clause.Locking{Strength: "UPDATE"}))
+		policy, err := lockPoolPolicy(tx)
 		if err != nil {
 			return err
 		}
@@ -485,7 +533,9 @@ func (s *EgressPoolService) ApplyHealth(observations []model.OutboundHealth) err
 				return err
 			}
 		}
-		regionsChanged, err = syncPoolRegions(tx, policy, nodes, occupied, health)
+		if policy.AutoRegion {
+			regionsChanged, err = syncPoolRegions(tx, policy, nodes, occupied, health)
+		}
 		if err != nil || regionsChanged || len(writes)+len(removed) == 0 {
 			return err
 		}
@@ -544,13 +594,19 @@ func poolActivationTags(cfg poolTemplateTags) (map[string]bool, error) {
 	return occupied, nil
 }
 
-func checkPoolTemplateTags(template string) error {
+// Templates without pool tag names need no tag-reservation query. JSON string
+// escapes may encode a tag's prefix, so leave those to the decoder.
+func needsPoolTagValidation(template string) bool {
+	return strings.Contains(template, "xui-pool-") || strings.Contains(template, poolInternalPrefix) || strings.Contains(template, `\u`)
+}
+
+func checkPoolTemplateTagsTx(tx *gorm.DB, template string) error {
 	var cfg poolTemplateTags
 	if err := json.Unmarshal([]byte(template), &cfg); err != nil {
 		return err
 	}
 	occupied := cfg.occupiedTags()
-	managed, err := knownPoolTags(database.GetDB())
+	managed, err := knownPoolTags(tx)
 	if err != nil {
 		return err
 	}
@@ -565,7 +621,7 @@ func checkPoolTemplateTags(template string) error {
 	for tag := range occupied {
 		if strings.HasPrefix(tag, poolInternalPrefix) {
 			var count int64
-			if err := database.GetDB().Model(&model.OutboundPool{}).Count(&count).Error; err != nil {
+			if err := tx.Model(&model.OutboundPool{}).Count(&count).Error; err != nil {
 				return err
 			}
 			if count > 0 {

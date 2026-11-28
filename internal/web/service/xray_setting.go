@@ -66,9 +66,6 @@ func (s *XraySettingService) SaveXraySetting(newXraySettings string) error {
 	if err := s.CheckXrayConfig(newXraySettings); err != nil {
 		return err
 	}
-	if err := checkPoolTemplateTags(newXraySettings); err != nil {
-		return err
-	}
 	if hoisted, err := EnsureStatsRouting(newXraySettings); err == nil {
 		newXraySettings = hoisted
 	}
@@ -78,7 +75,7 @@ func (s *XraySettingService) SaveXraySetting(newXraySettings string) error {
 	if spelled, changed, err := database.RewriteDNSOutboundQTypeZero(newXraySettings); err == nil && changed {
 		newXraySettings = spelled
 	}
-	return s.saveSetting("xrayTemplateConfig", newXraySettings)
+	return s.saveOutboundChainTemplate(newXraySettings)
 }
 
 func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
@@ -86,6 +83,9 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 	err := json.Unmarshal([]byte(XrayTemplateConfig), xrayConfig)
 	if err != nil {
 		return common.NewError("xray template config invalid:", err)
+	}
+	if err := checkOutboundChainTemplate(database.GetDB(), XrayTemplateConfig); err != nil {
+		return err
 	}
 	if err := checkTemplateLuaScripts(xrayConfig); err != nil {
 		return err

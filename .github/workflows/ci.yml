@@ -317,7 +317,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install the pinned Mihomo core
+        run: sh scripts/install-mihomo.sh linux-amd64 "$RUNNER_TEMP/mihomo-e2e"
       - name: Master + node end to end
+        env:
+          XUI_MIHOMO_BIN: ${{ runner.temp }}/mihomo-e2e/mihomo
         run: |
           set -o pipefail
           make node-e2e 2>&1 | tee /tmp/node-e2e.log
@@ -345,7 +349,11 @@ jobs:
                       TestXrayMihomoBridgeRoutesTCPAndUDPViaNativeSnell \
                       TestOverlayIdentityIsPrivateAndSurvivesAPanelRestart \
                       TestOutboundClashImportPreviewRefreshAndFailurePreservesSnapshot \
-                      TestOutboundClashConcurrentRefreshAndProviderBudget; do
+                      TestOutboundClashConcurrentRefreshAndProviderBudget \
+                      TestEgressPoolWeightedTCPAndUDPRealCore \
+                      TestCompiledPoolAndClashNodeUseIndependentUpstreams \
+                      TestMihomoChainCallbacksReachSeparateXrayParents \
+                      TestAWGPeerChainThroughXray_E2E; do
             if ! grep -Fq -- "--- PASS: $test " /tmp/xray-e2e.log; then
               echo "Expected $test to pass against the bundled cores" >&2
               exit 1

@@ -131,11 +131,18 @@ func (a *XraySettingController) getXraySetting(c *gin.Context) {
 	// - show them as read-only items in the Outbounds tab
 	// - let users pick them in balancers and routing rules
 	// These are not part of the editable template; they are injected at runtime.
-	if subObs, err := a.OutboundSubscriptionService.AllActiveOutbounds(); err == nil && len(subObs) > 0 {
-		xrayResponse["subscriptionOutbounds"] = subObs
-	}
-	if subTags, err := a.OutboundSubscriptionService.AllActiveOutboundTags(); err == nil && len(subTags) > 0 {
-		xrayResponse["subscriptionOutboundTags"] = subTags
+	if subs, refs, err := a.OutboundSubscriptionService.ActiveOutboundCatalog(); err == nil && len(subs) > 0 {
+		xrayResponse["subscriptionOutbounds"] = subs
+		xrayResponse["subscriptionOutboundRefs"] = refs
+		var tags []string
+		for _, item := range subs {
+			if ob, ok := item.(map[string]any); ok {
+				if tag, _ := ob["tag"].(string); tag != "" {
+					tags = append(tags, tag)
+				}
+			}
+		}
+		xrayResponse["subscriptionOutboundTags"] = tags
 	}
 	if options, err := outboundPoolOptions(&a.EgressPoolService); err == nil && len(options) > 0 {
 		xrayResponse["outboundPools"] = options
@@ -327,6 +334,18 @@ func (a *XraySettingController) testOutbound(c *gin.Context) {
 		return
 	}
 
+	if c.PostForm("useRuntime") == "true" {
+		var err error
+		outboundJSON, allOutboundsJSON, err = a.XrayService.LiveOutboundProbeContext(outboundJSON, false)
+		if err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		if mode == "tcp" {
+			mode = "http"
+		}
+	}
+
 	// Load the test URL from server settings to prevent SSRF via user-controlled URLs
 	testURL, _ := a.SettingService.GetXrayOutboundTestUrl()
 	testURL, err := service.SanitizePublicHTTPURL(testURL, false)
@@ -358,6 +377,18 @@ func (a *XraySettingController) testOutbounds(c *gin.Context) {
 	if outboundsJSON == "" {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("outbounds parameter is required"))
 		return
+	}
+
+	if c.PostForm("useRuntime") == "true" {
+		var err error
+		outboundsJSON, allOutboundsJSON, err = a.XrayService.LiveOutboundProbeContext(outboundsJSON, true)
+		if err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		if mode == "tcp" {
+			mode = "http"
+		}
 	}
 
 	// Load the test URL from server settings to prevent SSRF via user-controlled URLs

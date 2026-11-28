@@ -17164,6 +17164,10 @@
                     "type": "string",
                     "description": "JSON array of all outbounds — used to resolve dialerProxy chains."
                   },
+                  "useRuntime": {
+                    "type": "boolean",
+                    "description": "Resolve requested tags and their upstream nodes from the running Xray configuration and probe the complete path."
+                  },
                   "mode": {
                     "type": "string",
                     "description": "\"tcp\" for a fast dial-only probe (parallel-safe), \"real\" for a real-delay probe whose delay is the full request time including tunnel establishment. Default/empty uses a full HTTP probe reporting the warm per-request round-trip. Both HTTP variants run through a temp xray instance."
@@ -17220,6 +17224,10 @@
                   "allOutbounds": {
                     "type": "string",
                     "description": "JSON array of all outbounds — used to resolve dialerProxy chains."
+                  },
+                  "useRuntime": {
+                    "type": "boolean",
+                    "description": "Resolve requested tags and their upstream nodes from the running Xray configuration and probe the complete path."
                   },
                   "mode": {
                     "type": "string",

@@ -2175,6 +2175,7 @@
         "tagRequired": "Tag là bắt buộc",
         "tagPlaceholder": "tag-duy-nhất",
         "localIpPlaceholder": "IP nội bộ",
+        "poolUpstreamHint": "Kết nối qua nhóm ưu tiên proxy trung chuyển của nhóm. Khi chọn trực tiếp một nút, kết nối dùng proxy trung chuyển của nút đó.",
         "dialerProxyPlaceholder": "Chọn một outbound để nối chuỗi",
         "dialerProxyHint": "Kết nối outbound này qua một outbound khác (theo tag) để tạo chuỗi proxy. Để trống để kết nối trực tiếp.",
         "dialerProxyMissing": "Không có outbound nào có tag này để tạo chuỗi.",

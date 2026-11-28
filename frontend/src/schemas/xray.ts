@@ -9,6 +9,7 @@ import {
 
 export const XraySettingsValueSchema = z
   .object({
+    xuiOutboundChains: z.record(z.string(), z.string()).optional(),
     inbounds: z.array(z.unknown()).optional(),
     outbounds: z
       .array(
@@ -58,6 +59,7 @@ export const XrayConfigPayloadSchema = z
     subscriptionOutbounds: z.array(z.unknown()).optional(),
     subscriptionOutboundTags: z.array(z.string()).optional(),
     outboundPools: z.array(z.object({ name: z.string(), tag: z.string() })).nullish(),
+    subscriptionOutboundRefs: z.record(z.string(), z.string()).optional(),
     geodataSources: z.array(z.object({ url: z.string(), file: z.string() })).optional(),
   })
   .loose();

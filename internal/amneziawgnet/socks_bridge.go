@@ -11,6 +11,12 @@ var bridgedPort atomic.Int64
 // BuildSocksBridge swaps an "amneziawg" outbound for its loopback socks
 // form, preserving sibling keys; false = unbridgeable, fail loudly upstream.
 func BuildSocksBridge(raw []byte) ([]byte, bool) {
+	return BuildSocksBridgeForUser(raw, "")
+}
+
+// BuildSocksBridgeForUser addresses one embedded device through the shared
+// listener while preserving the public Xray tag. An empty user uses the tag.
+func BuildSocksBridgeForUser(raw []byte, user string) ([]byte, bool) {
 	var ob map[string]any
 	if err := json.Unmarshal(raw, &ob); err != nil {
 		return nil, false
@@ -19,11 +25,14 @@ func BuildSocksBridge(raw []byte) ([]byte, bool) {
 	if tag == "" {
 		return nil, false
 	}
+	if user == "" {
+		user = tag
+	}
 	port := EgressPort()
 	settings := map[string]any{
 		"address": "127.0.0.1",
 		"port":    port,
-		"user":    tag,
+		"user":    user,
 		"pass":    SocksPassword(),
 	}
 	bs, err := json.Marshal(settings)

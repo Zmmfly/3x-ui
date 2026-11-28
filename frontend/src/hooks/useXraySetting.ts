@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { HttpUtil, Msg } from '@/utils';
 import { parseMsg } from '@/utils/zodValidate';
 import { keys } from '@/api/queryKeys';
+import { editableOutbound, outboundRef } from '@/pages/xray/outbounds/outbound-chains';
 import { isOutboundProtocol } from '@/schemas/primitives';
 import {
   OutboundTrafficListSchema,
@@ -86,6 +87,7 @@ export interface UseXraySettingResult {
   subscriptionOutbounds: unknown[];
   subscriptionOutboundTags: string[];
   outboundPools: NonNullable<XrayConfigPayload['outboundPools']>;
+  subscriptionOutboundRefs?: Record<string, string>;
   outboundsTraffic: OutboundTrafficRow[];
   outboundTestStates: Record<number, OutboundTestState>;
   subscriptionTestStates: Record<string, OutboundTestState>;
@@ -166,6 +168,7 @@ export function useXraySetting(): UseXraySettingResult {
     () => config?.subscriptionOutbounds || [],
     [config],
   );
+  const subscriptionOutboundRefs = config?.subscriptionOutboundRefs;
   const subscriptionOutboundTags = useMemo(() => config?.subscriptionOutboundTags || [], [config]);
   const outboundPools = useMemo(() => config?.outboundPools ?? [], [config]);
   const [outboundTestStates, setOutboundTestStates] = useState<Record<number, OutboundTestState>>(
@@ -321,10 +324,22 @@ export function useXraySetting(): UseXraySettingResult {
       const failAll = (error: string): OutboundTestResult[] =>
         outbounds.map(() => ({ success: false, error, mode: effMode }));
       try {
+        const template = templateSettingsRef.current;
+        const needsChain = outbounds.some((node) => {
+          const tag = (node as { tag?: string } | null)?.tag;
+          return tag && template?.xuiOutboundChains?.[outboundRef(tag, subscriptionOutboundRefs)];
+        });
+        const useRuntime = needsChain && savedXraySettingRef.current === xraySettingRef.current;
+        const project = (node: unknown) =>
+          node && typeof node === 'object'
+            ? editableOutbound(node as Record<string, unknown>, template, subscriptionOutboundRefs)
+            : node;
+        const context = [...(template?.outbounds ?? []), ...subscriptionOutboundsRef.current];
         const raw = await HttpUtil.post('/panel/api/xray/testOutbounds', {
-          outbounds: JSON.stringify(outbounds),
-          allOutbounds: JSON.stringify(templateSettingsRef.current?.outbounds || []),
-          mode: effMode,
+          outbounds: JSON.stringify(outbounds.map(project)),
+          allOutbounds: JSON.stringify(context.map(project)),
+          mode: needsChain && effMode === 'tcp' ? 'http' : effMode,
+          ...(useRuntime ? { useRuntime: true } : {}),
         });
         const msg = parseMsg(raw, OutboundTestResultListSchema, 'xray/testOutbounds');
         if (!msg?.success || !Array.isArray(msg.obj)) return failAll(msg?.msg || 'Unknown error');
@@ -336,7 +351,7 @@ export function useXraySetting(): UseXraySettingResult {
         return failAll(String(e));
       }
     },
-    [],
+    [subscriptionOutboundRefs],
   );
 
   const testOutbound = useCallback(
@@ -524,6 +539,7 @@ export function useXraySetting(): UseXraySettingResult {
       subscriptionOutbounds,
       subscriptionOutboundTags,
       outboundPools,
+      subscriptionOutboundRefs,
       outboundsTraffic,
       outboundTestStates,
       subscriptionTestStates,
@@ -553,6 +569,7 @@ export function useXraySetting(): UseXraySettingResult {
       subscriptionOutbounds,
       subscriptionOutboundTags,
       outboundPools,
+      subscriptionOutboundRefs,
       outboundsTraffic,
       outboundTestStates,
       subscriptionTestStates,

@@ -2175,6 +2175,7 @@
         "tagRequired": "A tag é obrigatória",
         "tagPlaceholder": "tag-única",
         "localIpPlaceholder": "IP local",
+        "poolUpstreamHint": "Conexões por este grupo priorizam a saída anterior do grupo. Ao selecionar um membro diretamente, a saída anterior desse membro é usada.",
         "dialerProxyPlaceholder": "Selecione uma saída para encadear",
         "dialerProxyHint": "Conecte esta saída através de outra saída (por tag) para criar uma cadeia de proxy. Deixe vazio para conectar diretamente.",
         "dialerProxyMissing": "Nenhuma saída com esta tag está disponível para encadear.",

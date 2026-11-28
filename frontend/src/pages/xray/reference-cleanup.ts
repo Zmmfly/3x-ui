@@ -158,6 +158,10 @@ function applyCleanup(
   }
 
   if (removedOutbounds.size > 0 && Array.isArray(tt.outbounds)) {
+    if (tt.xuiOutboundChains) {
+      for (const tag of removedOutbounds) delete tt.xuiOutboundChains[`out:${tag}`];
+      if (!Object.keys(tt.xuiOutboundChains).length) delete tt.xuiOutboundChains;
+    }
     tt.outbounds = tt.outbounds.filter(
       (o) => !(typeof o?.tag === 'string' && removedOutbounds.has(o.tag)),
     );

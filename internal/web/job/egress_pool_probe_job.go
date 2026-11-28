@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -171,7 +172,13 @@ func (j *EgressPoolProbeJob) sample() error {
 func poolTrafficTotals(traffic []*model.OutboundTraffics) map[string]int64 {
 	totals := make(map[string]int64, len(traffic))
 	for _, row := range traffic {
-		totals[row.Tag] = row.Total
+		tag := row.Tag
+		if origin, ok := service.OutboundPoolMemberOrigin(tag); ok {
+			tag = origin
+		}
+		// The original handler and each pool-specific handler have distinct
+		// lifetime counters. Keep the combined value within the database bound.
+		totals[tag] += min(max(0, row.Total), database.TrafficMax-totals[tag])
 	}
 	return totals
 }

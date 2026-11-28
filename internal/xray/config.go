@@ -25,6 +25,9 @@ type Config struct {
 	Metrics          json_util.RawMessage `json:"metrics"`
 	Geodata          json_util.RawMessage `json:"geodata,omitempty"`
 	Env              json_util.RawMessage `json:"env,omitempty"`
+	// Embedded client interfaces belonging to this applied generation.
+	// The native core receives only their SOCKS handlers and UDP peer routes.
+	AmneziaWGOutbounds json_util.RawMessage `json:"-"`
 }
 
 // Equals compares two Config instances for deep equality.
@@ -47,6 +50,9 @@ func (c *Config) Equals(other *Config) bool {
 		return false
 	}
 	if !bytes.Equal(c.OutboundConfigs, other.OutboundConfigs) {
+		return false
+	}
+	if !bytes.Equal(c.AmneziaWGOutbounds, other.AmneziaWGOutbounds) {
 		return false
 	}
 	if !bytes.Equal(c.Transport, other.Transport) {

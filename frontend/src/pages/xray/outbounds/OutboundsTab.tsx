@@ -64,6 +64,8 @@ import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
 import OutboundPoolsModal from './OutboundPoolsModal';
+import OutboundUpstreamSelect from './OutboundUpstreamSelect';
+import { editableOutbound, outboundRef, setUpstream, storeManualUpstream } from './outbound-chains';
 
 const defaultOutboundSubscriptionUserAgent = '3x-ui-outbound-sub/1.0';
 
@@ -94,6 +96,7 @@ interface OutboundsTabProps {
   inboundTags: string[];
   subscriptionOutbounds?: unknown[];
   subscriptionOutboundTags?: string[];
+  subscriptionOutboundRefs?: Record<string, string>;
   outboundPools?: { name: string; tag: string }[];
   isMobile: boolean;
   onResetTraffic: (tag: string) => void;
@@ -116,6 +119,7 @@ export default function OutboundsTab({
   inboundTags: _inboundTags,
   subscriptionOutbounds,
   subscriptionOutboundTags,
+  subscriptionOutboundRefs,
   outboundPools,
   isMobile,
   onResetTraffic,
@@ -186,10 +190,9 @@ export default function OutboundsTab({
   const rowsRef = useRef<OutboundRow[]>([]);
   rowsRef.current = rows;
 
-  const dialerProxyTags = useMemo(() => {
+  const upstreamTags = useMemo(() => {
     const tags = new Set<string>();
-    (templateSettings?.outbounds || []).forEach((o, i) => {
-      if (i === editingIndex) return;
+    (templateSettings?.outbounds || []).forEach((o) => {
       if (isOutboundProtocol(o, 'blackhole')) return;
       if (o?.tag) tags.add(o.tag);
     });
@@ -198,7 +201,7 @@ export default function OutboundsTab({
     }
     for (const pool of outboundPools ?? []) tags.add(pool.tag);
     return [...tags];
-  }, [templateSettings?.outbounds, editingIndex, subscriptionOutboundTags, outboundPools]);
+  }, [templateSettings?.outbounds, subscriptionOutboundTags, outboundPools]);
 
   const mutate = useCallback(
     (mutator: (next: XraySettingsValue) => void) => {
@@ -227,7 +230,9 @@ export default function OutboundsTab({
   }
   function openEdit(idx: number) {
     const target = originalOutboundIndex(rowsRef.current, idx);
-    setEditingOutbound((templateSettings?.outbounds || [])[target] as Record<string, unknown>);
+    const row = templateSettings?.outbounds?.[target];
+    if (!row) return;
+    setEditingOutbound(editableOutbound(row, templateSettings, subscriptionOutboundRefs));
     setEditingIndex(target);
     setExistingTags(
       (templateSettings?.outbounds || [])
@@ -243,13 +248,13 @@ export default function OutboundsTab({
       const newTag = typeof outbound.tag === 'string' ? outbound.tag : '';
       if (editingIndex == null) {
         if (!newTag) return;
-        tt.outbounds.push(outbound as never);
+        tt.outbounds.push(storeManualUpstream(tt, outbound, subscriptionOutboundRefs));
       } else {
         const oldTag = tt.outbounds[editingIndex]?.tag;
-        tt.outbounds[editingIndex] = outbound as never;
         if (oldTag && newTag && oldTag !== newTag) {
           propagateOutboundTagRename(tt, oldTag, newTag);
         }
+        tt.outbounds[editingIndex] = storeManualUpstream(tt, outbound, subscriptionOutboundRefs);
       }
     });
     setModalOpen(false);
@@ -685,7 +690,9 @@ export default function OutboundsTab({
           open={modalOpen}
           outbound={editingOutbound}
           existingTags={existingTags}
-          dialerProxyTags={dialerProxyTags}
+          dialerProxyTags={upstreamTags.filter(
+            (tag) => editingIndex == null || tag !== outbounds[editingIndex]?.tag,
+          )}
           onClose={() => setModalOpen(false)}
           onConfirm={onConfirm}
         />
@@ -707,10 +714,39 @@ export default function OutboundsTab({
           json
         />
 
-        {/* Subscription outbounds (read-only, merged at runtime) */}
+        {outboundPools?.map((pool) => (
+          <Form.Item
+            key={pool.tag}
+            label={`${pool.name} · ${t('pages.inbounds.form.dialerProxy')}`}
+            tooltip={t('pages.xray.outboundForm.poolUpstreamHint')}
+          >
+            <OutboundUpstreamSelect
+              tag={pool.tag}
+              current={templateSettings?.xuiOutboundChains?.[outboundRef(pool.tag)]}
+              refs={subscriptionOutboundRefs}
+              options={upstreamTags}
+              onChange={(parent) => mutate((tt) => setUpstream(tt, outboundRef(pool.tag), parent))}
+            />
+          </Form.Item>
+        ))}
         {Array.isArray(subscriptionOutbounds) && subscriptionOutbounds.length > 0 && (
           <SubscriptionOutbounds
             subscriptionOutbounds={subscriptionOutbounds}
+            upstreamSelect={(tag) => (
+              <OutboundUpstreamSelect
+                tag={tag}
+                current={
+                  templateSettings?.xuiOutboundChains?.[outboundRef(tag, subscriptionOutboundRefs)]
+                }
+                refs={subscriptionOutboundRefs}
+                options={upstreamTags}
+                onChange={(parent) =>
+                  mutate((tt) =>
+                    setUpstream(tt, outboundRef(tag, subscriptionOutboundRefs), parent),
+                  )
+                }
+              />
+            )}
             outboundsTraffic={outboundsTraffic}
             subscriptionTestStates={subscriptionTestStates}
             testMode={testMode}

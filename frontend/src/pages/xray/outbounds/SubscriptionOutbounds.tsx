@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Table, Tag, Tooltip } from 'antd';
 import { ThunderboltOutlined, LoadingOutlined } from '@ant-design/icons';
@@ -28,6 +28,7 @@ import {
 
 interface SubscriptionOutboundsProps {
   subscriptionOutbounds: unknown[];
+  upstreamSelect?: (tag: string) => ReactNode;
   outboundsTraffic: OutboundTrafficRow[];
   subscriptionTestStates: Record<string, OutboundTestState>;
   testMode: OutboundTestMode;
@@ -35,11 +36,10 @@ interface SubscriptionOutboundsProps {
   onTestSubscription: (outbound: Record<string, unknown>, mode: string) => void;
 }
 
-// Read-only view of outbounds imported from active subscriptions. They are not
-// part of the editable template (so no edit/delete/move), but traffic is matched
-// by tag and they can be latency-tested via the same backend endpoint.
+// Refresh owns the protocol settings. Local upstream choices and traffic are shown alongside them.
 export default function SubscriptionOutbounds({
   subscriptionOutbounds,
+  upstreamSelect,
   outboundsTraffic,
   subscriptionTestStates,
   testMode,
@@ -169,6 +169,7 @@ export default function SubscriptionOutbounds({
               {testButton(record)}
             </div>
             {outboundAddresses(record).length > 0 && addressCell(record)}
+            {record.tag && upstreamSelect?.(record.tag)}
             <div className="card-foot">
               {trafficCell(record)}
               <span className="card-test">{latencyCell(record)}</span>
@@ -198,6 +199,11 @@ export default function SubscriptionOutbounds({
       key: 'address',
       align: 'left',
       render: (_v, record) => addressCell(record),
+    },
+    {
+      title: t('pages.inbounds.form.dialerProxy'),
+      key: 'upstream',
+      render: (_v, record) => record.tag && upstreamSelect?.(record.tag),
     },
     {
       title: t('pages.inbounds.traffic'),

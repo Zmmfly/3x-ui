@@ -68,6 +68,7 @@ export default function XrayPage() {
     subscriptionOutbounds,
     subscriptionOutboundTags,
     outboundPools,
+    subscriptionOutboundRefs,
     outboundsTraffic,
     outboundTestStates,
     subscriptionTestStates,
@@ -246,6 +247,7 @@ export default function XrayPage() {
             inboundTags={inboundTags}
             outboundPools={outboundPools}
             subscriptionOutbounds={subscriptionOutbounds}
+            subscriptionOutboundRefs={subscriptionOutboundRefs}
             subscriptionOutboundTags={subscriptionOutboundTags}
             isMobile={isMobile}
             onResetTraffic={resetOutboundsTraffic}

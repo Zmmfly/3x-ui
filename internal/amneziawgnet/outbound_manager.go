@@ -47,9 +47,9 @@ func GetOutboundManager() *OutboundManager {
 // outboundFingerprint captures what IpcSet can't change on a running Device,
 // fixed when the netstack is built: address, and the S4-derived effective MTU.
 func outboundFingerprint(inst amneziawg.OutboundInstance) string {
-	return fmt.Sprintf("%d|%s",
+	return fmt.Sprintf("%d|%s|%t",
 		amneziawg.EffectiveMTU(inst.MTU, inst.Obfuscation.S4),
-		strings.Join(inst.Address, ","))
+		strings.Join(inst.Address, ","), inst.PeerRelay)
 }
 
 // Reconcile converges devices to desired and stops removed tags; per-tick

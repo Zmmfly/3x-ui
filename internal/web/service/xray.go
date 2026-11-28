@@ -190,11 +190,6 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 	xrayConfig.OutboundConfigs = healOutboundStreams(xrayConfig.OutboundConfigs,
 		liftXhttpSessionIDKeys, upgradeStreamLegacyXdns, upgradeStreamLegacyUDPHop, normalizeStreamUDPHop)
 	xrayConfig.OutboundConfigs = dropXDriveOutboundsRefusedByCore(xrayConfig.OutboundConfigs)
-	// Bridge amneziawg outbounds before anything else reads OutboundConfigs;
-	// the core has no amneziawg proxy and would reject the raw entry.
-	if err := transformAmneziaWGOutbounds(xrayConfig); err != nil {
-		return nil, err
-	}
 	if xray.KernelTunBlocked() {
 		xrayConfig.OutboundConfigs = forceUserspaceWireGuardTun(xrayConfig.OutboundConfigs)
 	}
@@ -445,14 +440,25 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 	// subscription service are kept stable across refreshes so that balancers and
 	// routing rules continue to work.
 	subSvc := &OutboundSubscriptionService{}
-	if prepend, appendList, err := subSvc.activeOutboundsSplit(); err == nil && (len(prepend) > 0 || len(appendList) > 0) {
-		mergeSubscriptionOutbounds(xrayConfig, prepend, appendList)
-		if err := transformAmneziaWGOutbounds(xrayConfig); err != nil {
-			return nil, err
-		}
+	var chainRefs map[string]string
+	var poolMembers map[string][]string
+	if strings.Contains(templateConfig, `"xuiOutboundChains"`) {
+		chainRefs = make(map[string]string)
+		poolMembers = make(map[string][]string)
 	}
-
-	if err := applyStoredEgressPools(xrayConfig); err != nil {
+	if prepend, after, err := subSvc.activeOutboundLists(nil, chainRefs); err == nil && (len(prepend) > 0 || len(after) > 0) {
+		mergeSubscriptionOutbounds(xrayConfig, prepend, after)
+	}
+	// Resolve pool-scoped member copies and their transport parents while every
+	// native outbound still names its real remote endpoint. The pseudo-protocol
+	// bridges subsequently replace those entries with authenticated loopbacks.
+	if err := applyStoredEgressPools(xrayConfig, poolMembers); err != nil {
+		return nil, err
+	}
+	if err := applyOutboundChains(xrayConfig, templateConfig, chainRefs, poolMembers); err != nil {
+		return nil, err
+	}
+	if err := transformAmneziaWGOutbounds(xrayConfig); err != nil {
 		return nil, err
 	}
 

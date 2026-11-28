@@ -2175,6 +2175,7 @@
         "tagRequired": "タグは必須です",
         "tagPlaceholder": "一意のタグ",
         "localIpPlaceholder": "ローカル IP",
+        "poolUpstreamHint": "プール経由の接続にはプールの上流プロキシが優先されます。メンバーを直接選択した場合は、そのメンバーの上流プロキシが使用されます。",
         "dialerProxyPlaceholder": "経由するアウトバウンドを選択",
         "dialerProxyHint": "このアウトバウンドを別のアウトバウンド（タグ指定）経由で接続し、プロキシチェーンを構成します。直接接続する場合は空のままにします。",
         "dialerProxyMissing": "このタグのアウトバウンドがないため、チェーンできません。",

@@ -154,6 +154,15 @@ export function propagateOutboundTagRename(
 ): void {
   if (!oldTag || !newTag || oldTag === newTag) return;
 
+  if (t.xuiOutboundChains) {
+    const renamed: Record<string, string> = {};
+    for (const [child, parent] of Object.entries(t.xuiOutboundChains)) {
+      renamed[child === `out:${oldTag}` ? `out:${newTag}` : child] =
+        parent === `out:${oldTag}` ? `out:${newTag}` : parent;
+    }
+    t.xuiOutboundChains = renamed;
+  }
+
   const rules = t.routing?.rules;
   if (Array.isArray(rules)) {
     for (const rule of rules) {

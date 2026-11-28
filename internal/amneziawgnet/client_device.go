@@ -2,8 +2,10 @@ package amneziawgnet
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
+	awgconn "github.com/amnezia-vpn/amneziawg-go/v3/conn"
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
@@ -75,6 +77,12 @@ func buildClientUAPIConfig(inst amneziawg.OutboundInstance, opts DeviceOptions) 
 	fmt.Fprintf(&b, "disable_cookies=%t\n", opts.DisableCookies)
 
 	for _, p := range inst.Peers {
+		if inst.PeerRelay {
+			ep, err := netip.ParseAddrPort(p.Endpoint)
+			if err != nil || ep.Addr() != netip.MustParseAddr("127.0.0.1") || ep.Port() == 0 {
+				return "", fmt.Errorf("invalid local relay endpoint for outbound %q", inst.Tag)
+			}
+		}
 		pubHex, err := wireguard.KeyToHex(p.PublicKey)
 		if err != nil {
 			return "", fmt.Errorf("peer %q: invalid public key: %w", p.Endpoint, err)
@@ -118,7 +126,14 @@ func newUnconfiguredClientDevice(inst amneziawg.OutboundInstance, opts DeviceOpt
 	if logger == nil {
 		logger = device.NewLogger(device.LogLevelSilent, fmt.Sprintf("(awg-out %s) ", inst.Tag))
 	}
-	bind := newResolvingBind("")
+	var bind awgconn.Bind
+	if inst.PeerRelay {
+		// Keep both sides of the peer socket local. If a tunnel inbound is
+		// unavailable, the device can only retry the assigned loopback port.
+		bind = newPinnedBind(netip.MustParseAddr("127.0.0.1"))
+	} else {
+		bind = newResolvingBind("")
+	}
 	dev := device.NewDevice(tun, bind, logger)
 
 	return &Device{Device: dev, Stack: gstack, localAddrs: addrs}, nil

@@ -2,6 +2,7 @@ package job
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
@@ -128,42 +129,74 @@ func reconcileAmneziaWGDatapaths(embedded []amneziawgnet.Desired, kernel []amnez
 
 // desiredOutboundInstances derives client instances per template or subscription "amneziawg" outbound.
 func (j *AmneziaWGJob) desiredOutboundInstances() ([]amneziawgnet.OutboundDesired, error) {
+	// The installed projection owns the real parent and each pool-scoped
+	// device. Config previews and failed hot applies must not move its peers.
+	if proc := service.XrayProcess(); proc != nil && proc.IsRunning() {
+		cfg := proc.GetConfig()
+		if cfg == nil || len(cfg.AmneziaWGOutbounds) == 0 {
+			return nil, nil
+		}
+		var devices []amneziawg.OutboundInstance
+		if err := json.Unmarshal(cfg.AmneziaWGOutbounds, &devices); err != nil {
+			return nil, err
+		}
+		return desiredAWGDevices(devices), nil
+	}
 	template, err := j.settingService.GetXrayConfigTemplate()
 	if err != nil {
 		return nil, err
 	}
-	var raws []json.RawMessage
+	var configured struct {
+		Outbounds         []json.RawMessage
+		XUIOutboundChains map[string]string
+	}
 	if template != "" {
-		cfg := &xray.Config{}
-		if err := json.Unmarshal([]byte(template), cfg); err != nil {
+		if err := json.Unmarshal([]byte(template), &configured); err != nil {
 			return nil, err
 		}
-		if len(cfg.OutboundConfigs) > 0 {
-			if err := json.Unmarshal(cfg.OutboundConfigs, &raws); err != nil {
-				return nil, err
-			}
+	}
+	subscriptionChains := false
+	for ref := range configured.XUIOutboundChains {
+		if strings.HasPrefix(ref, "sub:") {
+			subscriptionChains = true
+			break
 		}
 	}
 	subscribed, err := (&service.OutboundSubscriptionService{}).ActiveAmneziaWGOutbounds()
 	if err != nil {
 		return nil, err
 	}
-	raws = append(raws, subscribed...)
-	out := make([]amneziawgnet.OutboundDesired, 0, len(raws))
-	for _, raw := range raws {
+	raws := append(configured.Outbounds, subscribed...)
+	devices := make([]amneziawg.OutboundInstance, 0, len(raws))
+	for i, raw := range raws {
 		if !amneziawg.IsAmneziaWGOutbound(raw) {
 			continue
 		}
 		var probe struct {
-			Tag string `json:"tag"`
+			Tag            string `json:"tag"`
+			StreamSettings struct{ Sockopt struct{ DialerProxy string } }
 		}
-		if err := json.Unmarshal(raw, &probe); err != nil || probe.Tag == "" {
+		if err := json.Unmarshal(raw, &probe); err != nil || probe.Tag == "" || probe.StreamSettings.Sockopt.DialerProxy != "" {
+			continue
+		}
+		// No core owns a transport for these devices. A direct keepalive
+		// would expose the host endpoint. Subscription identity and scoped
+		// clones are resolved only in the installed projection.
+		if configured.XUIOutboundChains["out:"+probe.Tag] != "" || i >= len(configured.Outbounds) && subscriptionChains {
 			continue
 		}
 		inst, ok := amneziawg.InstanceFromOutbound(probe.Tag, raw)
 		if !ok {
 			continue
 		}
+		devices = append(devices, inst)
+	}
+	return desiredAWGDevices(devices), nil
+}
+
+func desiredAWGDevices(devices []amneziawg.OutboundInstance) []amneziawgnet.OutboundDesired {
+	out := make([]amneziawgnet.OutboundDesired, 0, len(devices))
+	for _, inst := range devices {
 		out = append(out, amneziawgnet.OutboundDesired{
 			Instance: inst,
 			Options: amneziawgnet.DeviceOptions{
@@ -179,7 +212,7 @@ func (j *AmneziaWGJob) desiredOutboundInstances() ([]amneziawgnet.OutboundDesire
 			},
 		})
 	}
-	return out, nil
+	return out
 }
 
 // collectKernelTraffic feeds each kernel interface's per-peer counter

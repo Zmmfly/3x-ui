@@ -182,11 +182,16 @@ func liveEgressPool(p model.OutboundPool) bool {
 	return !p.DeletedAt.Valid && len(p.Members) > 0
 }
 
-func applyStoredEgressPools(cfg *xray.Config) error {
+func applyStoredEgressPools(cfg *xray.Config, members map[string][]string) error {
 	svc := &EgressPoolService{}
 	pools, err := svc.RuntimePools()
 	if err != nil || len(pools) == 0 {
 		return err
+	}
+	if members != nil {
+		for _, pool := range pools {
+			members[pool.Tag] = pool.Members
+		}
 	}
 	live := slices.ContainsFunc(pools, liveEgressPool)
 	var bridge poolHandoff

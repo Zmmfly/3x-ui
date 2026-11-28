@@ -938,16 +938,27 @@ func (s *OutboundSubscriptionService) ActiveAmneziaWGOutbounds() ([]json.RawMess
 // placed AFTER. Within each group, subscriptions are ordered by Priority (then id)
 // so the admin can control the merged order.
 func (s *OutboundSubscriptionService) activeOutboundsSplit() (prepend []any, appendList []any, err error) {
-	return s.activeOutboundsWithSources(nil)
+	return s.activeOutboundLists(nil, nil)
 }
 
 func (s *OutboundSubscriptionService) activeOutboundsWithSources(sources map[string]int) (prepend []any, appendList []any, err error) {
+	return s.activeOutboundLists(sources, nil)
+}
+
+func (s *OutboundSubscriptionService) activeOutboundLists(sources map[string]int, refs map[string]string) (prepend []any, appendList []any, err error) {
 	db := database.GetDB()
 	var subs []*model.OutboundSubscription
 	if err := db.Where("enabled = ?", true).Order("prepend desc, priority asc, id asc").Find(&subs).Error; err != nil {
 		return nil, nil, err
 	}
 	usedTags := s.templateOutboundTags()
+	reserved, err := knownPoolTags(db)
+	if err != nil {
+		return nil, nil, err
+	}
+	for tag := range reserved {
+		usedTags[tag] = true
+	}
 	ownPorts := xrayOwnPorts()
 	for _, sub := range subs {
 		xmcBudget := maxSubscriptionXMCMasks
@@ -981,7 +992,12 @@ func (s *OutboundSubscriptionService) activeOutboundsWithSources(sources map[str
 			forceUserspaceWireguard(ob)
 		}
 		arr, _ = filterOutboundsRejectedByCore(fmt.Sprintf("outbound sub %d", sub.Id), arr)
+		var ids []string
+		if refs != nil {
+			ids = subscriptionNodeRefs(sub, arr)
+		}
 		arr = dedupeSubscriptionOutboundList(arr, usedTags)
+		indexSubscriptionRefs(refs, arr, ids)
 		if sources != nil {
 			for _, value := range arr {
 				ob, _ := value.(map[string]any)

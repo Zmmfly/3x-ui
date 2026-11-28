@@ -32,6 +32,8 @@ type OutboundInstance struct {
 	Peers       []OutboundPeer
 	ListenPort  int
 	DNS         string
+	// PeerRelay confines the outer UDP socket to the local Xray peer tunnels.
+	PeerRelay bool
 }
 
 // OutboundSettings is the Settings JSON stored on an "amneziawg" outbound

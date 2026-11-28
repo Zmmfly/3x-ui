@@ -2682,6 +2682,13 @@ export const sections: readonly Section[] = [
             optional: true,
           },
           {
+            name: 'useRuntime',
+            in: 'body (form)',
+            type: 'boolean',
+            desc: 'Resolve requested tags and their upstream nodes from the running Xray configuration and probe the complete path.',
+            optional: true,
+          },
+          {
             name: 'mode',
             in: 'body (form)',
             type: 'string',
@@ -2708,6 +2715,13 @@ export const sections: readonly Section[] = [
             in: 'body (form)',
             type: 'string',
             desc: 'JSON array of all outbounds — used to resolve dialerProxy chains.',
+            optional: true,
+          },
+          {
+            name: 'useRuntime',
+            in: 'body (form)',
+            type: 'boolean',
+            desc: 'Resolve requested tags and their upstream nodes from the running Xray configuration and probe the complete path.',
             optional: true,
           },
           {

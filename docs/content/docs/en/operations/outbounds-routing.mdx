@@ -154,6 +154,20 @@ success rate and traffic rate. Failed or unmeasured nodes receive no new
 connections. Faster and more stable members with less traffic receive a larger
 share. An empty pool refuses new connections.
 
+## Chain an outbound through another proxy
+
+Under **Xray → Outbounds**, select a **Dialer Proxy** for a manual outbound,
+a subscription node or a pool. If you select Paris as the dialer proxy for
+Tokyo, the panel connects to Paris first. Paris connects to the Tokyo server,
+and the destination sees Tokyo's exit IP.
+
+A pool's dialer proxy applies to connections through that pool. Selecting one
+of its members directly uses that member's own dialer proxy. Clearing the
+pool's choice makes its members use their own settings again. The panel
+rejects cycles. If a configured upstream disappears, the affected route
+refuses connections. A UDP transport requires an upstream that can carry UDP.
+Hysteria v1 FakeTCP requires a direct raw socket on Linux.
+
 ## Choose a client's exit
 
 Open **Clients**, edit a client and choose **Client outbound**. Select a manual
