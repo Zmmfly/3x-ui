@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -194,14 +195,26 @@ func TestMasterNodeContract(t *testing.T) {
 				{"CheckClientEgress reads the node's egress capability", []string{"CheckClientEgress"}, func() error {
 					return master.CheckClientEgress(ctx)
 				}, nil},
-				{"SyncClientEgress clears a previously assigned policy", []string{"SyncClientEgress"}, func() error {
+				{"Client egress sync installs the current policy and clears it", []string{"SyncCurrentClientEgress", "SyncClientEgress"}, func() error {
 					const channel = "86ab6afd-384e-41d0-b191-23e87887ba75"
-					db := database.GetDB()
-					if err := db.Create(&model.NodeClientEgress{Channel: channel, Routes: "[]"}).Error; err != nil {
+					route := nodeegress.Route{Inbound: contractTag, User: "c0", ID: "27c2cd93-f5f1-4241-8225-4ce6b6ac988c"}
+					err := master.SyncCurrentClientEgress(ctx, func() (nodeegress.Policy, int, error) {
+						return nodeegress.Policy{Channel: channel, Routes: []nodeegress.Route{route}}, node.srv.Listener.Addr().(*net.TCPAddr).Port, nil
+					})
+					if err != nil {
 						return err
 					}
+					db := database.GetDB()
+					var stored model.NodeClientEgress
+					readErr := db.Where("channel = ?", channel).First(&stored).Error
 					if err := master.SyncClientEgress(ctx, nodeegress.Policy{Channel: channel}, 0); err != nil {
 						return err
+					}
+					if readErr != nil {
+						return readErr
+					}
+					if !strings.Contains(stored.Routes, route.ID) {
+						return fmt.Errorf("node did not store route %q", route.ID)
 					}
 					var count int64
 					if err := db.Model(&model.NodeClientEgress{}).Where("channel = ?", channel).Count(&count).Error; err != nil {
