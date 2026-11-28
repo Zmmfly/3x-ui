@@ -1,5 +1,6 @@
 import { Select } from 'antd';
 import type { SelectProps } from 'antd';
+import { formatOutboundTag } from '@/lib/xray/outbound-tag-label';
 import { useOutboundTagGroups } from '@/api/queries/useOutboundTags';
 
 type Props = Pick<SelectProps<string>, 'id' | 'value' | 'placeholder' | 'onBlur' | 'aria-label'> & {
@@ -18,7 +19,7 @@ export default function ClientOutboundSelect({ value, onChange, ...props }: Prop
       loading={isFetching}
       value={value || undefined}
       options={data?.outbounds.map((tag) => ({
-        label: poolNames.has(tag) ? `${poolNames.get(tag)} (${tag})` : tag,
+        label: formatOutboundTag(tag, poolNames.get(tag)),
         value: tag,
       }))}
       onChange={(tag) => onChange?.(tag ?? '')}

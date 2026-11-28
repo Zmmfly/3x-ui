@@ -1,6 +1,6 @@
-import { useMemo, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Table, Tag, Tooltip } from 'antd';
+import { Button, Pagination, Table, Tag, Tooltip } from 'antd';
 import { ThunderboltOutlined, LoadingOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
@@ -26,6 +26,8 @@ import {
   trafficFor,
 } from './outbounds-tab-helpers';
 
+const pageSize = 20;
+
 interface SubscriptionOutboundsProps {
   subscriptionOutbounds: unknown[];
   upstreamSelect?: (tag: string) => ReactNode;
@@ -48,13 +50,26 @@ export default function SubscriptionOutbounds({
 }: SubscriptionOutboundsProps) {
   const { t } = useTranslation();
 
-  const rows = useMemo<OutboundRow[]>(
-    () =>
-      (subscriptionOutbounds || []).map((o, i) => ({ ...(o as object), key: i }) as OutboundRow),
-    [subscriptionOutbounds],
+  const [page, setPage] = useState(1);
+  const total = subscriptionOutbounds.length;
+  const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+  const start = (current - 1) * pageSize;
+  const rows = subscriptionOutbounds
+    .slice(start, start + pageSize)
+    .map((item, i) => ({ ...(item as object), key: start + i }) as OutboundRow);
+  if (total === 0) return null;
+  const pagination = (
+    <Pagination
+      current={current}
+      pageSize={pageSize}
+      total={total}
+      onChange={setPage}
+      hideOnSinglePage
+      showSizeChanger={false}
+      size="small"
+      align="end"
+    />
   );
-
-  if (rows.length === 0) return null;
 
   const identityCell = (record: OutboundRow) => {
     const proxy = nativeProxy(record);
@@ -159,11 +174,11 @@ export default function SubscriptionOutbounds({
     return (
       <div className="subscription-outbounds" style={{ marginTop: 16 }}>
         {header}
-        {rows.map((record, index) => (
+        {rows.map((record) => (
           <div key={record.key} className="outbound-card">
             <div className="card-head">
               <div className="card-identity">
-                <span className="card-num">{index + 1}</span>
+                <span className="card-num">{record.key + 1}</span>
                 {identityCell(record)}
               </div>
               {testButton(record)}
@@ -176,6 +191,7 @@ export default function SubscriptionOutbounds({
             </div>
           </div>
         ))}
+        {pagination}
       </div>
     );
   }
@@ -186,7 +202,7 @@ export default function SubscriptionOutbounds({
       key: 'num',
       align: 'center',
       width: 60,
-      render: (_v, _record, index) => <span className="row-index">{index + 1}</span>,
+      render: (_v, record) => <span className="row-index">{record.key + 1}</span>,
     },
     {
       title: t('pages.xray.outbound.tag'),
@@ -238,6 +254,7 @@ export default function SubscriptionOutbounds({
         pagination={false}
         size="small"
       />
+      {pagination}
     </div>
   );
 }

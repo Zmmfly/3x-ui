@@ -64,7 +64,7 @@ import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
 import OutboundPoolsModal from './OutboundPoolsModal';
-import OutboundUpstreamSelect from './OutboundUpstreamSelect';
+import OutboundUpstreamSelect, { upstreamChoices } from './OutboundUpstreamSelect';
 import { editableOutbound, outboundRef, setUpstream, storeManualUpstream } from './outbound-chains';
 
 const defaultOutboundSubscriptionUserAgent = '3x-ui-outbound-sub/1.0';
@@ -202,6 +202,10 @@ export default function OutboundsTab({
     for (const pool of outboundPools ?? []) tags.add(pool.tag);
     return [...tags];
   }, [templateSettings?.outbounds, subscriptionOutboundTags, outboundPools]);
+  const choices = useMemo(
+    () => upstreamChoices(upstreamTags, subscriptionOutboundRefs, outboundPools),
+    [upstreamTags, subscriptionOutboundRefs, outboundPools],
+  );
 
   const mutate = useCallback(
     (mutator: (next: XraySettingsValue) => void) => {
@@ -723,8 +727,7 @@ export default function OutboundsTab({
             <OutboundUpstreamSelect
               tag={pool.tag}
               current={templateSettings?.xuiOutboundChains?.[outboundRef(pool.tag)]}
-              refs={subscriptionOutboundRefs}
-              options={upstreamTags}
+              choices={choices}
               onChange={(parent) => mutate((tt) => setUpstream(tt, outboundRef(pool.tag), parent))}
             />
           </Form.Item>
@@ -738,8 +741,7 @@ export default function OutboundsTab({
                 current={
                   templateSettings?.xuiOutboundChains?.[outboundRef(tag, subscriptionOutboundRefs)]
                 }
-                refs={subscriptionOutboundRefs}
-                options={upstreamTags}
+                choices={choices}
                 onChange={(parent) =>
                   mutate((tt) =>
                     setUpstream(tt, outboundRef(tag, subscriptionOutboundRefs), parent),
