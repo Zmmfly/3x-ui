@@ -341,3 +341,16 @@
   font-size: 12px;
   opacity: 0.7;
 }
+
+.subscription-outbounds-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.subscription-outbounds-filters .ant-select {
+  width: 15rem;
+  max-width: 100%;
+}

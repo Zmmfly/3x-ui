@@ -7,9 +7,8 @@ import { HttpUtil } from '@/utils';
 const path = '/panel/api/xray/outbound-pools';
 const json = { headers: { 'Content-Type': 'application/json' } };
 
-export function useOutboundPools() {
-  const client = useQueryClient();
-  const query = useQuery({
+export function useOutboundPoolState() {
+  return useQuery({
     queryKey: keys.xray.outboundPools(),
     queryFn: async () => {
       const msg = await HttpUtil.get(path, undefined, { silent: true });
@@ -21,7 +20,11 @@ export function useOutboundPools() {
         ? Math.min(60, data.policy.probeInterval) * 1000
         : false,
   });
+}
 
+export function useOutboundPools() {
+  const client = useQueryClient();
+  const query = useOutboundPoolState();
   type Change =
     | { action: 'save'; id?: number; values: PoolFormValues }
     | { action: 'policy'; values: PoolPolicy }

@@ -64,6 +64,7 @@ export type XraySettingsValue = z.infer<typeof XraySettingsValueSchema>;
 export interface OutboundTestState {
   testing?: boolean;
   result?: OutboundTestResult | null;
+  checkedAt?: number;
   mode?: string;
 }
 
@@ -255,7 +256,10 @@ export function useXraySetting(): UseXraySettingResult {
   }, []);
 
   const fetchAll = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: keys.xray.config() });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.xray.config() }),
+      queryClient.invalidateQueries({ queryKey: keys.xray.outboundPools() }),
+    ]);
   }, [queryClient]);
 
   const fetchOutboundsTrafficCb = useCallback(async () => {
@@ -377,10 +381,14 @@ export function useXraySetting(): UseXraySettingResult {
       const effMode = mode === 'tcp' && requiresHttpProbe(outbound) ? 'http' : mode;
       setSubscriptionTestStates((prev) => ({
         ...prev,
-        [tag]: { testing: true, result: null, mode: effMode },
+        [tag]: { ...prev[tag], testing: true, mode: effMode },
       }));
       const [result] = await postOutboundTestBatch([outbound], effMode);
-      setSubscriptionTestStates((prev) => ({ ...prev, [tag]: { testing: false, result } }));
+      const checkedAt = Date.now();
+      setSubscriptionTestStates((prev) => ({
+        ...prev,
+        [tag]: { testing: false, result, checkedAt },
+      }));
       return result.success ? result : null;
     },
     [postOutboundTestBatch],
@@ -483,17 +491,18 @@ export function useXraySetting(): UseXraySettingResult {
             setSubscriptionTestStates((prev) => {
               const next = { ...prev };
               for (const item of chunk)
-                next[item.tag] = { testing: true, result: null, mode: probeMode };
+                next[item.tag] = { ...prev[item.tag], testing: true, mode: probeMode };
               return next;
             });
             const results = await postOutboundTestBatch(
               chunk.map((c) => c.outbound),
               probeMode,
             );
+            const checkedAt = Date.now();
             setSubscriptionTestStates((prev) => {
               const next = { ...prev };
               chunk.forEach((item, i) => {
-                next[item.tag] = { testing: false, result: results[i] };
+                next[item.tag] = { testing: false, result: results[i], checkedAt };
               });
               return next;
             });

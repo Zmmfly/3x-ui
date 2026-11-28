@@ -1,11 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Pagination, Table, Tag, Tooltip } from 'antd';
+import { Button, Checkbox, Empty, Pagination, Select, Table, Tag, Tooltip } from 'antd';
 import { ThunderboltOutlined, LoadingOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
-import { SizeFormatter } from '@/utils';
+import { IntlUtil, SizeFormatter } from '@/utils';
 import { OutboundProtocols as Protocols } from '@/schemas/primitives';
+import type { PoolState } from '@/schemas/outboundPool';
 import type {
   OutboundTestMode,
   OutboundTestState,
@@ -22,14 +23,25 @@ import {
   outboundAddresses,
   showSecurity,
   testModeLabel,
-  testResult,
   trafficFor,
 } from './outbounds-tab-helpers';
 
 const pageSize = 20;
+const allSources = 0;
+
+function latestCheck(
+  test: OutboundTestState | undefined,
+  probe: PoolState['health'][string] | undefined,
+) {
+  if (!probe?.checkedAt) return test?.result;
+  if (test?.result && (test.checkedAt == null || test.checkedAt >= probe.checkedAt))
+    return test.result;
+  return probe;
+}
 
 interface SubscriptionOutboundsProps {
   subscriptionOutbounds: unknown[];
+  poolState?: Pick<PoolState, 'subscriptions' | 'nodes' | 'health'>;
   upstreamSelect?: (tag: string) => ReactNode;
   outboundsTraffic: OutboundTrafficRow[];
   subscriptionTestStates: Record<string, OutboundTestState>;
@@ -41,6 +53,7 @@ interface SubscriptionOutboundsProps {
 // Refresh owns the protocol settings. Local upstream choices and traffic are shown alongside them.
 export default function SubscriptionOutbounds({
   subscriptionOutbounds,
+  poolState,
   upstreamSelect,
   outboundsTraffic,
   subscriptionTestStates,
@@ -49,15 +62,50 @@ export default function SubscriptionOutbounds({
   onTestSubscription,
 }: SubscriptionOutboundsProps) {
   const { t } = useTranslation();
-
+  const sourceInputId = useId();
+  const [sourceId, setSourceId] = useState(allSources);
+  const [hideFailed, setHideFailed] = useState(false);
   const [page, setPage] = useState(1);
-  const total = subscriptionOutbounds.length;
+  const health = poolState?.health;
+  const sourceByTag = useMemo(
+    () => new Map(poolState?.nodes.map(({ tag, subscriptionId }) => [tag, subscriptionId])),
+    [poolState?.nodes],
+  );
+  const sourceNames = useMemo(
+    () =>
+      new Map(
+        poolState?.subscriptions.map(({ id, remark }) => [
+          id,
+          remark.trim() ? `${remark.trim()} (#${id})` : `#${id}`,
+        ]),
+      ),
+    [poolState?.subscriptions],
+  );
+  if (poolState && sourceId !== allSources && !sourceNames.has(sourceId)) {
+    setSourceId(allSources);
+    setPage(1);
+  }
+  const sourceRows = useMemo(() => {
+    const items = subscriptionOutbounds as Omit<OutboundRow, 'key'>[];
+    return sourceId === allSources
+      ? items
+      : items.filter((item) => sourceByTag.get(item?.tag ?? '') === sourceId);
+  }, [subscriptionOutbounds, sourceId, sourceByTag]);
+  const filtered = useMemo(() => {
+    if (!hideFailed) return sourceRows;
+    return sourceRows.filter((item) => {
+      const tag = item?.tag ?? '';
+      const check = latestCheck(subscriptionTestStates[tag], health?.[tag]);
+      return !check || ('success' in check ? check.success : check.healthy);
+    });
+  }, [sourceRows, hideFailed, subscriptionTestStates, health]);
+  const total = filtered.length;
   const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
   const start = (current - 1) * pageSize;
-  const rows = subscriptionOutbounds
+  const rows = filtered
     .slice(start, start + pageSize)
-    .map((item, i) => ({ ...(item as object), key: start + i }) as OutboundRow);
-  if (total === 0) return null;
+    .map((item, i) => ({ ...item, key: start + i }));
+  if (subscriptionOutbounds.length === 0 && sourceNames.size === 0) return null;
   const pagination = (
     <Pagination
       current={current}
@@ -72,6 +120,7 @@ export default function SubscriptionOutbounds({
   );
 
   const identityCell = (record: OutboundRow) => {
+    const source = sourceNames.get(sourceByTag.get(record.tag ?? '') ?? allSources);
     const proxy = nativeProxy(record);
     const displayName = proxy && record.settings?.displayName;
     const provider = proxy && record.settings?.provider;
@@ -87,6 +136,7 @@ export default function SubscriptionOutbounds({
         )}
         <div className="protocol-line">
           <Tag color="green">{typeof proxy?.type === 'string' ? proxy.type : record.protocol}</Tag>
+          {sourceId === allSources && source && sourceNames.size > 1 && <Tag>{source}</Tag>}
           {typeof provider === 'string' && provider && <Tag>{provider}</Tag>}
           {[Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].includes(
             record.protocol as never,
@@ -133,14 +183,20 @@ export default function SubscriptionOutbounds({
 
   const latencyCell = (record: OutboundRow) => {
     const key = record.tag || '';
-    const r = testResult(subscriptionTestStates, key);
-    if (!r)
-      return isTesting(subscriptionTestStates, key) ? (
-        <LoadingOutlined aria-label={t('loading')} />
-      ) : (
-        <span className="empty">—</span>
-      );
-    return <TestResultPopover result={r} />;
+    if (isTesting(subscriptionTestStates, key))
+      return <LoadingOutlined aria-label={t('loading')} />;
+    const check = latestCheck(subscriptionTestStates[key], health?.[key]);
+    if (!check) return <span className="empty">—</span>;
+    if ('success' in check) return <TestResultPopover result={check} />;
+    return (
+      <Tooltip
+        title={`${t('pages.xray.outboundPools.lastProbe')} ${IntlUtil.formatDate(check.checkedAt)}`}
+      >
+        <Tag color={check.healthy ? 'success' : 'error'}>
+          {check.healthy ? `${Math.round(check.delayMs)} ms` : t('offline')}
+        </Tag>
+      </Tooltip>
+    );
   };
 
   const testButton = (record: OutboundRow) => {
@@ -167,15 +223,50 @@ export default function SubscriptionOutbounds({
         {t('pages.xray.outboundSub.fromSubsTitle')}
       </div>
       <div className="subscription-outbounds-desc">{t('pages.xray.outboundSub.fromSubsDesc')}</div>
+      <div className="subscription-outbounds-filters">
+        <label htmlFor={sourceInputId}>{t('pages.xray.outboundSub.filterSource')}</label>
+        <Select
+          id={sourceInputId}
+          value={sourceId}
+          showSearch={{ optionFilterProp: 'label' }}
+          options={[
+            { value: allSources, label: t('pages.xray.outboundSub.allSources') },
+            ...Array.from(sourceNames, ([value, label]) => ({ value, label })),
+          ]}
+          onChange={(id) => {
+            setSourceId(id);
+            setPage(1);
+          }}
+        />
+        <Checkbox
+          checked={hideFailed}
+          onChange={(e) => {
+            setHideFailed(e.target.checked);
+            setPage(1);
+          }}
+        >
+          {t('pages.xray.outboundSub.hideFailed')}
+        </Checkbox>
+        <span>
+          {t('menu.nodes')} {total} / {sourceRows.length}
+        </span>
+      </div>
     </div>
+  );
+  const empty = (
+    <Empty
+      image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={t('pages.xray.outboundSub.noMatchingNodes')}
+    />
   );
 
   if (isMobile) {
     return (
       <div className="subscription-outbounds" style={{ marginTop: 16 }}>
         {header}
+        {rows.length === 0 && empty}
         {rows.map((record) => (
-          <div key={record.key} className="outbound-card">
+          <div key={record.tag || record.key} className="outbound-card">
             <div className="card-head">
               <div className="card-identity">
                 <span className="card-num">{record.key + 1}</span>
@@ -250,7 +341,8 @@ export default function SubscriptionOutbounds({
       <Table
         columns={columns}
         dataSource={rows}
-        rowKey={(r) => r.key}
+        rowKey={(r) => r.tag || r.key}
+        locale={{ emptyText: empty }}
         pagination={false}
         size="small"
       />

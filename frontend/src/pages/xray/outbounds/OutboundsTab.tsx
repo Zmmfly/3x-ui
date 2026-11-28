@@ -39,6 +39,7 @@ import {
 } from '@ant-design/icons';
 
 import { isOutboundProtocol } from '@/schemas/primitives';
+import { useOutboundPoolState } from '@/api/queries/useOutboundPools';
 import { HttpUtil } from '@/utils';
 import { onNumber } from '@/utils/onNumber';
 import PromptModal from '@/components/feedback/PromptModal';
@@ -143,6 +144,7 @@ export default function OutboundsTab({
 
   // Subscription manager (CRUD + reorder + refresh + preview)
   const [poolsOpen, setPoolsOpen] = useState(false);
+  const { data: poolState } = useOutboundPoolState();
   const [subDrawerOpen, setSubDrawerOpen] = useState(false);
   const [subs, setSubs] = useState<OutboundSub[]>([]);
   const [subsLoading, setSubsLoading] = useState(false);
@@ -732,30 +734,27 @@ export default function OutboundsTab({
             />
           </Form.Item>
         ))}
-        {Array.isArray(subscriptionOutbounds) && subscriptionOutbounds.length > 0 && (
-          <SubscriptionOutbounds
-            subscriptionOutbounds={subscriptionOutbounds}
-            upstreamSelect={(tag) => (
-              <OutboundUpstreamSelect
-                tag={tag}
-                current={
-                  templateSettings?.xuiOutboundChains?.[outboundRef(tag, subscriptionOutboundRefs)]
-                }
-                choices={choices}
-                onChange={(parent) =>
-                  mutate((tt) =>
-                    setUpstream(tt, outboundRef(tag, subscriptionOutboundRefs), parent),
-                  )
-                }
-              />
-            )}
-            outboundsTraffic={outboundsTraffic}
-            subscriptionTestStates={subscriptionTestStates}
-            testMode={testMode}
-            isMobile={isMobile}
-            onTestSubscription={onTestSubscription}
-          />
-        )}
+        <SubscriptionOutbounds
+          subscriptionOutbounds={subscriptionOutbounds ?? []}
+          poolState={poolState}
+          upstreamSelect={(tag) => (
+            <OutboundUpstreamSelect
+              tag={tag}
+              current={
+                templateSettings?.xuiOutboundChains?.[outboundRef(tag, subscriptionOutboundRefs)]
+              }
+              choices={choices}
+              onChange={(parent) =>
+                mutate((tt) => setUpstream(tt, outboundRef(tag, subscriptionOutboundRefs), parent))
+              }
+            />
+          )}
+          outboundsTraffic={outboundsTraffic}
+          subscriptionTestStates={subscriptionTestStates}
+          testMode={testMode}
+          isMobile={isMobile}
+          onTestSubscription={onTestSubscription}
+        />
       </Space>
 
       {poolsOpen && <OutboundPoolsModal onClose={() => setPoolsOpen(false)} />}
