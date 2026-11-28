@@ -15,6 +15,7 @@
     "hosts",
     "reality-watch",
     "nodes",
+    "managed-node-client-egress",
     "backup",
     "mcp",
     "websocket"
