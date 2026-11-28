@@ -28,6 +28,8 @@ const PROTOCOL_LABELS: Record<string, string> = {
   tg: 'MTProto',
   vpn: 'AmneziaWG',
   tuic: 'TUIC',
+  socks5: 'SOCKS5',
+  socks5h: 'SOCKS5H',
 };
 
 const PROTOCOL_COLORS: Record<string, string> = {

@@ -4,21 +4,9 @@ import { Alert, Modal, Select, Typography, message } from 'antd';
 
 import { SelectAllClearButtons, selectTagRender } from '@/components/form';
 import type { InboundOption } from '@/hooks/useClients';
+import { MULTI_CLIENT_PROTOCOLS } from '@/lib/xray/protocol-capabilities';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import type { BulkAttachResult } from '@/schemas/client';
-
-const MULTI_USER_PROTOCOLS = new Set([
-  'vmess',
-  'vless',
-  'trojan',
-  'hysteria',
-  'shadowsocks',
-  'wireguard',
-  'mtproto',
-  'amneziawg',
-  'tuic',
-  'masque',
-]);
 
 interface BulkAttachInboundsModalProps {
   open: boolean;
@@ -50,7 +38,7 @@ export default function BulkAttachInboundsModal({
 
   const targetOptions = useMemo(() => {
     return (inbounds || [])
-      .filter((ib) => MULTI_USER_PROTOCOLS.has((ib.protocol || '').toLowerCase()))
+      .filter((ib) => MULTI_CLIENT_PROTOCOLS.has((ib.protocol || '').toLowerCase()))
       .map((ib) => ({
         value: ib.id,
         label: formatInboundLabel(ib.tag, ib.remark),

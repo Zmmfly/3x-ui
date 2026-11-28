@@ -828,6 +828,11 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 			newOutbounds = append(newOutbounds, s.genVless(subReq, inbound, streamSettings, vc, jsonMux(mux, hostMux)))
 		case "trojan", "shadowsocks":
 			newOutbounds = append(newOutbounds, s.genServer(subReq, inbound, streamSettings, client, jsonMux(mux, hostMux)))
+		case model.SOCKS5:
+			if model.ValidateSOCKS5Credentials(client.Email, client.Password) != nil {
+				continue
+			}
+			newOutbounds = append(newOutbounds, genSOCKS5Outbound(inbound, streamSettings, client))
 		case "hysteria":
 			newOutbounds = append(newOutbounds, s.genHy(subReq, inbound, newStream, client, jsonMux(mux, hostMux)))
 		case "masque":
@@ -1132,6 +1137,23 @@ func (s *SubJsonService) genServer(subReq *SubService, inbound *model.Inbound, s
 		"servers": []any{server},
 	}
 
+	result, _ := json.MarshalIndent(outbound, "", "  ")
+	return result
+}
+
+func genSOCKS5Outbound(inbound *model.Inbound, streamSettings json_util.RawMessage, client model.Client) json_util.RawMessage {
+	outbound := Outbound{
+		Protocol:       "socks",
+		Tag:            "proxy",
+		StreamSettings: streamSettings,
+		Settings: map[string]any{
+			"servers": []map[string]any{{
+				"address": strings.Trim(inbound.Listen, "[]"),
+				"port":    inbound.Port,
+				"users":   []map[string]any{{"user": client.Email, "pass": client.Password, "level": 8}},
+			}},
+		},
+	}
 	result, _ := json.MarshalIndent(outbound, "", "  ")
 	return result
 }

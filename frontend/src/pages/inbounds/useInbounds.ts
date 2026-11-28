@@ -5,7 +5,7 @@ import { HttpUtil } from '@/utils';
 import { parseMsg } from '@/utils/zodValidate';
 import { DBInbound, coerceInboundJsonField } from '@/models/dbinbound';
 import type { ClientStats, DBInboundInit } from '@/models/dbinbound';
-import { Protocols } from '@/schemas/primitives';
+import { MULTI_CLIENT_PROTOCOLS } from '@/lib/xray/protocol-capabilities';
 import { setDatepicker } from '@/hooks/useDatepicker';
 import { keys } from '@/api/queryKeys';
 import { SlimInboundListSchema, LastOnlineMapSchema, InboundDetailSchema } from '@/schemas/inbound';
@@ -56,19 +56,6 @@ interface ClientRollup {
   online: string[];
   comments: Map<string, string>;
 }
-
-const TRACKED_PROTOCOLS: readonly string[] = [
-  Protocols.VMESS,
-  Protocols.VLESS,
-  Protocols.TROJAN,
-  Protocols.SHADOWSOCKS,
-  Protocols.HYSTERIA,
-  Protocols.WIREGUARD,
-  Protocols.MTPROTO,
-  Protocols.AMNEZIAWG,
-  Protocols.TUIC,
-  Protocols.MASQUE,
-];
 
 async function fetchSlimInbounds(): Promise<unknown[]> {
   const msg = await HttpUtil.get('/panel/api/inbounds/list/slim', undefined, { silent: true });
@@ -348,7 +335,7 @@ export function useInbounds() {
     const counts: Record<number, ClientRollup> = {};
     for (const dbInbound of dbInbounds) {
       const protocol = dbInbound.protocol;
-      if (!TRACKED_PROTOCOLS.includes(protocol)) continue;
+      if (!MULTI_CLIENT_PROTOCOLS.has(protocol)) continue;
       const settings = coerceInboundJsonField(dbInbound.settings) as {
         clients?: Array<{ email?: string; enable?: boolean; comment?: string }>;
       };

@@ -62,11 +62,16 @@ icon: ArrowDownToLine
 | **AmneziaWG**          | 混淆版 WireGuard 分支，直接内置在面板进程中。参见 [AmneziaWG](/docs/config/amneziawg)。 |
 | **Hysteria2**          | 选择为 `hysteria`；面板生成 `hysteria2://` 链接。                         |
 | **HTTP**               | HTTP 代理。                                                               |
+| **SOCKS5 / SOCKS5H**   | 使用绑定到该入站的客户端账号和密码认证。                                     |
 | **Mixed (SOCKS/HTTP)** | SOCKS + HTTP 的组合监听器。                                               |
 | **Dokodemo-door / Tunnel** | 端口转发 / 流量重定向。                                               |
 | **MTProto**            | Telegram MTProto 代理，由内置的 `mtg` 进程提供（而非 Xray）。             |
 | **TUIC**               | 基于 QUIC 的代理协议（v5），由进程内原生 Go 服务器提供。参见 [TUIC](/docs/config/tuic)。 |
 | **MASQUE**             | 基于 HTTP/3 或 HTTP/2 的 CONNECT-IP 隧道，始终使用 TLS；通过 JSON 订阅下发给客户端。参见 [MASQUE](/docs/config/masque)。 |
+
+创建 SOCKS5 入站后，在**客户端**页面绑定账号。客户端的 Email 就是 SOCKS 用户名。
+两种链接共用同一端口。在 curl 中使用 `socks5://` 时，由客户端解析目标域名。
+使用 `socks5h://` 时，curl 将域名交给代理解析。
 
 <Callout type="info">
   在内部，Hysteria2 并不是一个独立的协议——它是把传输版本设为 2 的 `hysteria`

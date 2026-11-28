@@ -55,8 +55,8 @@ import (
 // Compiled once at package load: GetTraffic runs on every traffic-stats tick,
 // so recompiling these per call is wasted work.
 var (
-	trafficRegex       = regexp.MustCompile(`(inbound|outbound)>>>([^>]+)>>>traffic>>>(downlink|uplink)`)
-	clientTrafficRegex = regexp.MustCompile(`user>>>([^>]+)>>>traffic>>>(downlink|uplink)`)
+	trafficRegex       = regexp.MustCompile(`(?s)^(inbound|outbound)>>>(.+)>>>traffic>>>(downlink|uplink)$`)
+	clientTrafficRegex = regexp.MustCompile(`(?s)^user>>>(.+)>>>traffic>>>(downlink|uplink)$`)
 )
 
 // statsFamilies are polled one query each: outbound counters are named after third-party

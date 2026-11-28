@@ -20,6 +20,7 @@ import {
 // mtproto has no proxy-outbound case, so it is excluded from balancer members.
 const MULTI_CLIENT_PROTOCOLS = new Set([
   'shadowsocks',
+  'socks5',
   'vless',
   'vmess',
   'trojan',

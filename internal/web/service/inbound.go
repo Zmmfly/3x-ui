@@ -1443,7 +1443,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// Secure client ID
 	for _, client := range clients {
 		switch inbound.Protocol {
-		case "trojan", "masque":
+		case model.Trojan, model.MASQUE, model.SOCKS5:
 			if client.Password == "" {
 				return inbound, false, common.NewError("empty client ID")
 			}
@@ -2005,7 +2005,7 @@ func validateUpdatedInboundClients(protocol model.Protocol, clients, existing []
 			if client.Auth == "" {
 				return common.NewError("empty client ID")
 			}
-		case model.MASQUE:
+		case model.MASQUE, model.SOCKS5:
 			if client.Password == "" {
 				return common.NewError("empty client ID")
 			}
@@ -2401,6 +2401,10 @@ func servedOutsideXray(protocol model.Protocol) bool {
 // applyInboundUserOps handles client-only changes in place, or returns false
 // when the handler must be rebuilt.
 func applyInboundUserOps(rt runtime.Runtime, running, next *model.Inbound) bool {
+	// SOCKS accounts are applied by the config reconcile; an empty set has no handler.
+	if running.Protocol == model.SOCKS5 || next.Protocol == model.SOCKS5 {
+		return false
+	}
 	diff, ok := xray.InboundUserOps(running.GenXrayInboundConfig(), next.GenXrayInboundConfig())
 	if !ok {
 		return false

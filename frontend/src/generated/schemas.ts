@@ -3703,6 +3703,7 @@ export const SCHEMAS: Record<string, unknown> = {
           "hysteria",
           "http",
           "mixed",
+          "socks5",
           "tunnel",
           "tun",
           "mtproto",

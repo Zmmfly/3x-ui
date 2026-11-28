@@ -508,6 +508,16 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 	case model.Trojan:
 		proxy["type"] = "trojan"
 		proxy["password"] = client.Password
+	case model.SOCKS5:
+		if model.ValidateSOCKS5Credentials(client.Email, client.Password) != nil {
+			return nil
+		}
+		udp, _ := subReq.linkSettings(inbound)["udp"].(bool)
+		proxy["type"] = "socks5"
+		proxy["username"] = client.Email
+		proxy["password"] = client.Password
+		proxy["udp"] = udp
+		return proxy
 	case model.Shadowsocks:
 		proxy["type"] = "ss"
 		proxy["password"] = client.Password

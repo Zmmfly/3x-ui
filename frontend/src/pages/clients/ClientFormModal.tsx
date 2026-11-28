@@ -25,6 +25,7 @@ import type { Dayjs } from 'dayjs';
 import { FormProvider, useForm, useWatch, type FieldPath } from 'react-hook-form';
 
 import { HttpUtil, IntlUtil, RandomUtil, Wireguard } from '@/utils';
+import { MULTI_CLIENT_PROTOCOLS } from '@/lib/xray/protocol-capabilities';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { generateMtprotoSecret } from '@/lib/xray/inbound-defaults';
 import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
@@ -56,19 +57,6 @@ import './ClientFormModal.css';
 
 const FLOW_OPTIONS = Object.values(TLS_FLOW_CONTROL);
 const VMESS_SECURITY_OPTIONS = ['auto', 'aes-128-gcm', 'chacha20-poly1305'] as const;
-
-const MULTI_CLIENT_PROTOCOLS = new Set([
-  'shadowsocks',
-  'vless',
-  'vmess',
-  'trojan',
-  'hysteria',
-  'wireguard',
-  'mtproto',
-  'amneziawg',
-  'tuic',
-  'masque',
-]);
 
 const CLIENT_FORM_MODAL_Z_INDEX = 1000;
 const CLIENT_IP_LOG_MODAL_Z_INDEX = CLIENT_FORM_MODAL_Z_INDEX + 1;

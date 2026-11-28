@@ -33,6 +33,7 @@ const (
 	Trojan      Protocol = "trojan"
 	Shadowsocks Protocol = "shadowsocks"
 	Mixed       Protocol = "mixed"
+	SOCKS5      Protocol = "socks5"
 	WireGuard   Protocol = "wireguard"
 	Hysteria    Protocol = "hysteria"
 	MTProto     Protocol = "mtproto"
@@ -72,7 +73,7 @@ type Inbound struct {
 	// Xray configuration fields
 	Listen            string   `json:"listen" form:"listen"`
 	Port              int      `json:"port" form:"port" validate:"gte=0,lte=65535" example:"443"`
-	Protocol          Protocol `json:"protocol" form:"protocol" validate:"required,oneof=vmess vless trojan shadowsocks wireguard hysteria http mixed tunnel tun mtproto amneziawg tuic masque" example:"vless"`
+	Protocol          Protocol `json:"protocol" form:"protocol" validate:"required,oneof=vmess vless trojan shadowsocks wireguard hysteria http mixed socks5 tunnel tun mtproto amneziawg tuic masque" example:"vless"`
 	Settings          string   `json:"settings" form:"settings"`
 	StreamSettings    string   `json:"streamSettings" form:"streamSettings"`
 	Tag               string   `json:"tag" form:"tag" gorm:"unique" example:"in-443-tcp"`
@@ -389,7 +390,7 @@ func StripInboundXhttpClientFields(streamSettings string) (string, bool) {
 	return string(out), true
 }
 
-// GenXrayInboundConfig generates an Xray inbound configuration from the Inbound model.
+// GenXrayInboundConfig returns nil for a managed SOCKS listener without an active account.
 func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 	listen := i.Listen
 	if listen == "" {
@@ -401,6 +402,13 @@ func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 	protocol := string(i.Protocol)
 	settings := i.Settings
 	switch i.Protocol {
+	case SOCKS5:
+		var ok bool
+		settings, ok = socks5Settings(settings)
+		if !ok {
+			return nil
+		}
+		protocol = "socks"
 	case Shadowsocks:
 		if healed, ok := HealShadowsocksClientMethods(settings); ok {
 			settings = healed

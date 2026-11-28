@@ -43,6 +43,18 @@ func NewLocal(deps LocalDeps) *Local {
 
 func (l *Local) Name() string { return "local" }
 
+var errSOCKS5Reconcile = errors.New("client-managed SOCKS5 accounts require a configuration reload")
+
+// Xray reads password-auth SOCKS accounts on startup. The config reconcile
+// also removes the listener when the last usable account disappears.
+func (l *Local) reconcileSOCKS5Accounts() error {
+	if l.deps.RequestReconcile == nil {
+		return errSOCKS5Reconcile
+	}
+	l.deps.RequestReconcile()
+	return nil
+}
+
 func (l *Local) withAPI(fn func(api *xray.XrayAPI) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -70,6 +82,9 @@ func (l *Local) withAPI(fn func(api *xray.XrayAPI) error) error {
 }
 
 func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
+	if ib.Protocol == model.SOCKS5 {
+		return l.reconcileSOCKS5Accounts()
+	}
 	if ib.Protocol == model.MTProto {
 		inst, ok := mtproto.InstanceFromInbound(ib)
 		if !ok {
@@ -122,6 +137,8 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 // touching the core: a replace asks it before removing the handler that still serves.
 func (l *Local) CheckAddInbound(ib *model.Inbound) error {
 	switch ib.Protocol {
+	case model.SOCKS5:
+		return errSOCKS5Reconcile
 	case model.MTProto, model.AmneziaWG, model.TUIC:
 		return nil
 	}
@@ -302,6 +319,9 @@ func (l *Local) updateTuicInbound(ctx context.Context, oldIb, newIb *model.Inbou
 }
 
 func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string]any) error {
+	if ib.Protocol == model.SOCKS5 {
+		return l.reconcileSOCKS5Accounts()
+	}
 	if ib.Protocol == model.TUIC {
 		if l.deps.RequestReconcile != nil {
 			l.deps.RequestReconcile()
@@ -346,6 +366,9 @@ func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string
 }
 
 func (l *Local) RemoveUser(_ context.Context, ib *model.Inbound, email string) error {
+	if ib.Protocol == model.SOCKS5 {
+		return l.reconcileSOCKS5Accounts()
+	}
 	if ib.Protocol == model.TUIC {
 		if l.deps.RequestReconcile != nil {
 			l.deps.RequestReconcile()

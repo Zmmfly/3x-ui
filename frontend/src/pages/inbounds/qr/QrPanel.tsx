@@ -5,6 +5,7 @@ import { CopyOutlined, DownloadOutlined, PictureOutlined } from '@ant-design/ico
 
 import { ClipboardManager, FileManager } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
+import Socks5hCopyButton from './Socks5hCopyButton';
 import './QrPanel.css';
 
 interface QrPanelProps {
@@ -66,8 +67,8 @@ export default function QrPanel({
   const [messageApi, messageContextHolder] = message.useMessage();
   const qrRef = useRef<HTMLDivElement | null>(null);
 
-  async function copy() {
-    const ok = await ClipboardManager.copyText(value);
+  async function copy(text: string) {
+    const ok = await ClipboardManager.copyText(text);
     if (ok) messageApi.success(t('copied'));
   }
 
@@ -106,9 +107,10 @@ export default function QrPanel({
             size="small"
             icon={<CopyOutlined aria-hidden />}
             aria-label={t('copy')}
-            onClick={copy}
+            onClick={() => copy(value)}
           />
         </Tooltip>
+        <Socks5hCopyButton link={value} onCopy={copy} />
         {showQr && (
           <Tooltip title={t('downloadImage')}>
             <Button

@@ -358,6 +358,27 @@ describe('InboundFormModal', () => {
     expect(stream.realitySettings).toBeUndefined();
   });
 
+  it('saves a SOCKS5 listener whose accounts are managed by Clients', async () => {
+    const post = vi.mocked(HttpUtil.post);
+    post.mockClear();
+    renderModal();
+
+    chooseProtocol('SOCKS5 / SOCKS5H');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Protocol' }));
+    expect(await screen.findByText(/SOCKS5H.*DNS/)).toBeTruthy();
+    expect(screen.queryByText('Accounts')).toBeNull();
+    fireEvent.click(primaryButton());
+
+    const isAdd = ([url]: unknown[]) => url === '/panel/api/inbounds/add';
+    await waitFor(() => expect(post.mock.calls.some(isAdd)).toBe(true));
+    const payload = post.mock.calls.find(isAdd)![1] as { protocol: string; settings: string };
+    expect(payload.protocol).toBe('socks5');
+    const settings = JSON.parse(payload.settings);
+    expect(settings).toMatchObject({ clients: [], udp: false });
+    expect(settings).not.toHaveProperty('accounts');
+    expect(settings).not.toHaveProperty('auth');
+  });
+
   // xray-core runs MASQUE only on its own transport behind TLS, and leases tunnel
   // addresses from settings.address; picking the protocol must seed all three.
   it('adds a MASQUE inbound on its own transport with TLS and an address pool', async () => {

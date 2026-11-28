@@ -300,7 +300,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 				if c.Auth != "" {
 					entry["auth"] = c.Auth
 				}
-			case model.MASQUE:
+			case model.MASQUE, model.SOCKS5:
 				if c.Password != "" {
 					entry["password"] = c.Password
 				}
@@ -325,6 +325,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		}
 		if excludedClients > excludedBefore {
 			excludedInbounds++
+		}
+		if inbound.Protocol == model.SOCKS5 && len(finalClients) == 0 {
+			continue
 		}
 
 		var mutated bool
@@ -428,6 +431,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		}
 
 		inboundConfig := inbound.GenXrayInboundConfig()
+		if inboundConfig == nil {
+			continue
+		}
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
 	}
 	xrayConfig.InboundConfigs = dropInboundsRefusedByXDrive(xrayConfig.InboundConfigs)

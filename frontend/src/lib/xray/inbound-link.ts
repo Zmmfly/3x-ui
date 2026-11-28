@@ -1458,6 +1458,7 @@ function clientSubKey(client: ClientShape): string {
 
 export function getInboundClients(inbound: Inbound): ClientShape[] | null {
   switch (inbound.protocol) {
+    case 'socks5':
     case 'vmess':
       return (inbound.settings.clients ?? []) as ClientShape[];
     case 'vless':
@@ -1508,6 +1509,14 @@ export function genLink(input: GenLinkInput): string {
   } = input;
   if (hasNoLinkFormat(inbound)) return '';
   switch (inbound.protocol) {
+    case 'socks5': {
+      if (!client.email || !client.password) return '';
+      const user = encodeURIComponent(client.email);
+      const pass = encodeURIComponent(client.password);
+      const url = new URL(`socks5://${user}:${pass}@${formatUrlHost(address)}:${port}`);
+      url.hash = encodeURIComponent(remark);
+      return url.toString();
+    }
     case 'vmess':
       return genVmessLink({
         inbound,

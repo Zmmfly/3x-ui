@@ -5,6 +5,21 @@ import { Input, Switch } from 'antd';
 import { FormField } from '@/components/form/rhf';
 import AccountsList from './accounts-list';
 
+export function SocksUdpFields({ enabled }: { enabled: boolean }) {
+  return (
+    <>
+      <FormField name={['settings', 'udp']} label="UDP" valueProp="checked">
+        <Switch />
+      </FormField>
+      {enabled && (
+        <FormField name={['settings', 'ip']} label="UDP IP">
+          <Input />
+        </FormField>
+      )}
+    </>
+  );
+}
+
 export default function MixedFields({ mixedUdpOn }: { mixedUdpOn: boolean }) {
   const { t } = useTranslation();
   return (
@@ -18,14 +33,7 @@ export default function MixedFields({ mixedUdpOn }: { mixedUdpOn: boolean }) {
           ]}
         />
       </FormField>
-      <FormField name={['settings', 'udp']} label="UDP" valueProp="checked">
-        <Switch />
-      </FormField>
-      {mixedUdpOn && (
-        <FormField name={['settings', 'ip']} label="UDP IP">
-          <Input />
-        </FormField>
-      )}
+      <SocksUdpFields enabled={mixedUdpOn} />
     </>
   );
 }

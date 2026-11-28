@@ -180,6 +180,15 @@ func (r *Remote) nodeSupports(ctx context.Context, capability string) (bool, err
 }
 
 func (r *Remote) checkInboundCapabilities(ctx context.Context, ib *model.Inbound) error {
+	if ib.Protocol == model.SOCKS5 {
+		supported, err := r.nodeSupports(ctx, wirecodec.CapManagedSOCKS5)
+		if err != nil {
+			return err
+		}
+		if !supported {
+			return fmt.Errorf("node %s does not support client-managed SOCKS5; upgrade its panel", r.node.Name)
+		}
+	}
 	if err := r.requireAmneziaWGKernel(ctx, ib); err != nil {
 		return err
 	}

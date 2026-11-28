@@ -649,6 +649,12 @@ func (s *ClientService) validateProtocolClients(tx *gorm.DB, protocol model.Prot
 		return s.validateTuicIdentities(tx, inboundID, changed, detached, prune)
 	case model.MASQUE:
 		return validateMasqueEmails(changed)
+	case model.SOCKS5:
+		for _, client := range changed {
+			if err := model.ValidateSOCKS5Credentials(client.Email, client.Password); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

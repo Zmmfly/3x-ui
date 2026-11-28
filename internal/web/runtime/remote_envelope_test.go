@@ -199,3 +199,29 @@ func TestRemoteRefusesKernelAmneziaWGOnNodeWithoutCap(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteNegotiatesManagedSOCKS5(t *testing.T) {
+	for _, caps := range []string{wirecodec.CapZstd, wirecodec.NodeCaps} {
+		t.Run(caps, func(t *testing.T) {
+			pushed := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set(wirecodec.CapsHeader, caps)
+				w.Header().Set("Content-Type", "application/json")
+				if req.Method == http.MethodPost {
+					pushed = true
+				}
+				_, _ = w.Write([]byte(`{"success":true,"obj":[]}`))
+			}))
+			defer srv.Close()
+			remote := NewRemote(nodeForPlainServer(t, srv, "verify", "tok"), nil)
+			err := remote.AddInbound(t.Context(), &model.Inbound{Protocol: model.SOCKS5, Settings: `{"clients":[]}`})
+			if caps == wirecodec.NodeCaps {
+				if err != nil || !pushed {
+					t.Fatalf("updated node received managed SOCKS = %t, %v", pushed, err)
+				}
+			} else if pushed || err == nil || !strings.Contains(err.Error(), "does not support client-managed SOCKS5") {
+				t.Fatalf("legacy node received managed SOCKS = %t, %v", pushed, err)
+			}
+		})
+	}
+}

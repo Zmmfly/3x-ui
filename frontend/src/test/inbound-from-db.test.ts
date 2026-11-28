@@ -255,6 +255,24 @@ describe('protocol-capability helpers with raw coerced shapes', () => {
 });
 
 describe('getInboundClients with schema-shaped inbound', () => {
+  it('exports SOCKS5 links using each attached client’s credentials and the advertised IPv6 endpoint', () => {
+    const inbound = inboundFromDb({
+      ...BASE_DB_FIELDS,
+      protocol: 'socks5',
+      settings: { clients: [{ email: 'a@test', password: 'a:%雪/#' }] },
+      streamSettings: { externalProxy: [{ dest: '2001:db8::1', port: 1080, remark: 'edge' }] },
+    });
+    expect(getInboundClients(inbound)).toHaveLength(1);
+    const link = new URL(
+      genInboundLinks({ inbound, remark: 'test', fallbackHostname: FALLBACK_HOST }),
+    );
+    expect(link.protocol).toBe('socks5:');
+    expect(link.host).toBe('[2001:db8::1]:1080');
+    expect(decodeURIComponent(link.username)).toBe('a@test');
+    expect(decodeURIComponent(link.password)).toBe('a:%雪/#');
+    expect(decodeURIComponent(link.hash)).toBe('#test-edge');
+  });
+
   it('returns clients array for vless/vmess/trojan/hysteria', () => {
     const inbound = inboundFromDb({
       ...BASE_DB_FIELDS,

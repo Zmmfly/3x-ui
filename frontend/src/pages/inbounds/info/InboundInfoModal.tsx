@@ -18,6 +18,7 @@ import {
 } from '@/lib/xray/inbound-link';
 import { inboundFromDb } from '@/lib/xray/inbound-from-db';
 import { hostLinksClosed, withHostEndpoints } from '@/lib/hosts/host-link';
+import Socks5hCopyButton from '../qr/Socks5hCopyButton';
 
 import {
   buildInboundInfo,
@@ -569,6 +570,7 @@ export default function InboundInfoModal({
                     onClick={() => copyText(link.link, t)}
                   />
                 </Tooltip>
+                <Socks5hCopyButton link={link.link} onCopy={(value) => copyText(value, t)} />
               </div>
               <code className="link-panel-text">{link.link}</code>
             </div>

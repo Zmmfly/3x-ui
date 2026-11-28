@@ -9,6 +9,7 @@ import {
   type MasqueInboundSettings,
 } from '@/schemas/protocols/inbound/masque';
 import type { MixedInboundSettings } from '@/schemas/protocols/inbound/mixed';
+import type { Socks5InboundSettings } from '@/schemas/protocols/inbound/socks5';
 import type { MtprotoClient, MtprotoInboundSettings } from '@/schemas/protocols/inbound/mtproto';
 import type {
   ShadowsocksClient,
@@ -379,6 +380,7 @@ export type AnyInboundSettings =
   | HysteriaInboundSettings
   | HttpInboundSettings
   | MixedInboundSettings
+  | Socks5InboundSettings
   | TunInboundSettings
   | TunnelInboundSettings
   | WireguardInboundSettings
@@ -403,6 +405,8 @@ export function createDefaultInboundSettings(protocol: string): AnyInboundSettin
       return createDefaultHttpInboundSettings();
     case 'mixed':
       return createDefaultMixedInboundSettings();
+    case 'socks5':
+      return { clients: [], udp: false };
     case 'tunnel':
       return createDefaultTunnelInboundSettings();
     case 'tun':

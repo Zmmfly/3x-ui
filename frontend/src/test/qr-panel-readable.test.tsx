@@ -1,9 +1,10 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, within } from '@testing-library/react';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { genAmneziaWGConfig } from '@/lib/xray/inbound-link';
 import QrPanel from '@/pages/inbounds/qr/QrPanel';
 import { AmneziawgInboundSettingsSchema } from '@/schemas/protocols/inbound/amneziawg';
+import { ClipboardManager } from '@/utils';
 
 const KEY = `${'A'.repeat(43)}=`;
 
@@ -86,4 +87,15 @@ describe('QrPanel dense AmneziaWG config', () => {
     expect(completeQr.foreground).toMatch(/^M2 2h7/);
     expect(shorterQr.foreground).toMatch(/^M2 2h7/);
   });
+});
+
+it('copies a SOCKS5H URL with its original credentials and keeps SOCKS5 as the primary link', () => {
+  const link = 'socks5://user%40test:p%25ss@[2001:db8::1]:1080#edge';
+  const copy = vi.spyOn(ClipboardManager, 'copyText').mockResolvedValue(false);
+  onTestFinished(() => copy.mockRestore());
+  const { container } = render(<QrPanel value={link} showQr={false} />);
+  fireEvent.click(within(container).getByRole('button', { name: 'Copy SOCKS5H' }));
+  expect(copy).toHaveBeenLastCalledWith('socks5h://user%40test:p%25ss@[2001:db8::1]:1080#edge');
+  fireEvent.click(within(container).getByRole('button', { name: 'Copy' }));
+  expect(copy).toHaveBeenLastCalledWith(link);
 });

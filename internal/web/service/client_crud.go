@@ -497,9 +497,12 @@ func (s *ClientService) fillProtocolDefaultsAgainstExisting(c *model.Client, ib 
 		if c.ID == "" {
 			c.ID = uuid.NewString()
 		}
-	case model.Trojan, model.MASQUE:
+	case model.Trojan, model.MASQUE, model.SOCKS5:
 		if c.Password == "" {
 			c.Password = strings.ReplaceAll(uuid.NewString(), "-", "")
+		}
+		if ib.Protocol == model.SOCKS5 {
+			return model.ValidateSOCKS5Credentials(c.Email, c.Password)
 		}
 	case model.Shadowsocks:
 		method := shadowsocksMethodFromSettings(ib.Settings)
@@ -798,6 +801,18 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 	// restores a usable window, as BulkAdjust already does on a renewal (#5619).
 	if !updated.Enable && s.renewalReenables(existing.Email, updated.TotalGB, updated.ExpiryTime) {
 		updated.Enable = true
+	}
+	// SOCKS authenticates with these shared fields. Refresh every SOCKS
+	// listener holding the identity even when the edit targets another inbound.
+	if len(inboundIds) < len(attachedIds) && (updated.Email != existing.Email || updated.Password != existing.Password || updated.Enable != existing.Enable) {
+		var socksIDs []int
+		if err := database.GetDB().Model(&model.Inbound{}).
+			Joins("JOIN client_inbounds ci ON ci.inbound_id = inbounds.id").
+			Where("ci.client_id = ? AND inbounds.protocol = ?", id, model.SOCKS5).
+			Pluck("inbounds.id", &socksIDs).Error; err != nil {
+			return false, err
+		}
+		inboundIds = uniqueInts(append(inboundIds, socksIDs...))
 	}
 
 	if updated.Email != existing.Email {

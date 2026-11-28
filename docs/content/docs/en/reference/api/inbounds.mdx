@@ -42,24 +42,27 @@ _openapi:
       url: '#whether-this-host-can-run-an-amneziawg-inbound-on-the-kernel-module-returns-ready-host-blocker-codes-roottoolsmodulenft-and-the-command-that-fixes-them-saving-an-inbound-also-checks-its-features-and-rejects-ipv6-port-forwarding-routethroughxray-or-a-pinned-listen-address-that-the-kernel-backend-cannot-honor'
     - depth: 2
       title: Return every protocol URL (vless://, vmess://, trojan://, ss://,
-        hysteria://, mtproto) across all inbounds and all of their clients.
-        Links are rendered through the subscription engine, so the configured
-        remark template (name-only display part) is applied per client — the
-        same output the client info/QR pages use. Protocols without a URL form
-        (socks, http, mixed, wireguard, dokodemo, tunnel) contribute nothing.
-        Used by the panel’s "Export all inbound links" action.
-      url: '#return-every-protocol-url-vless-vmess-trojan-ss-hysteria-mtproto-across-all-inbounds-and-all-of-their-clients-links-are-rendered-through-the-subscription-engine-so-the-configured-remark-template-name-only-display-part-is-applied-per-client--the-same-output-the-client-infoqr-pages-use-protocols-without-a-url-form-socks-http-mixed-wireguard-dokodemo-tunnel-contribute-nothing-used-by-the-panels-export-all-inbound-links-action'
+        socks5://, hysteria://, mtproto) across all inbounds and all of their
+        clients. Links are rendered through the subscription engine, so the
+        configured remark template (name-only display part) is applied per
+        client — the same output the client info/QR pages use. Protocols without
+        a URL form (socks, http, mixed, wireguard, dokodemo, tunnel) contribute
+        nothing. Used by the panel’s "Export all inbound links" action.
+      url: '#return-every-protocol-url-vless-vmess-trojan-ss-socks5-hysteria-mtproto-across-all-inbounds-and-all-of-their-clients-links-are-rendered-through-the-subscription-engine-so-the-configured-remark-template-name-only-display-part-is-applied-per-client--the-same-output-the-client-infoqr-pages-use-protocols-without-a-url-form-socks-http-mixed-wireguard-dokodemo-tunnel-contribute-nothing-used-by-the-panels-export-all-inbound-links-action'
     - depth: 2
       title: Fetch a single inbound by numeric ID.
       url: '#fetch-a-single-inbound-by-numeric-id'
     - depth: 2
-      title: Create a new inbound. Send the full inbound payload (protocol, port,
-        settings, streamSettings, sniffing, remark, expiryTime, total, enable).
-        settings, streamSettings, and sniffing may be sent as nested JSON
-        objects (preferred) or as JSON-encoded strings (legacy). VLESS empty
-        fallback arrays are normalized away; nonempty fallbacks cannot be
-        combined with active server decryption.
-      url: '#create-a-new-inbound-send-the-full-inbound-payload-protocol-port-settings-streamsettings-sniffing-remark-expirytime-total-enable-settings-streamsettings-and-sniffing-may-be-sent-as-nested-json-objects-preferred-or-as-json-encoded-strings-legacy-vless-empty-fallback-arrays-are-normalized-away-nonempty-fallbacks-cannot-be-combined-with-active-server-decryption'
+      title: Create a new inbound. A socks5 inbound authenticates attached clients by
+        email and password. Its settings accept udp and an optional advertised
+        UDP ip. SOCKS5H clients use the same listener for proxy-side DNS. Send
+        the full inbound payload (protocol, port, settings, streamSettings,
+        sniffing, remark, expiryTime, total, enable). settings, streamSettings,
+        and sniffing may be sent as nested JSON objects (preferred) or as
+        JSON-encoded strings (legacy). VLESS empty fallback arrays are
+        normalized away; nonempty fallbacks cannot be combined with active
+        server decryption.
+      url: '#create-a-new-inbound-a-socks5-inbound-authenticates-attached-clients-by-email-and-password-its-settings-accept-udp-and-an-optional-advertised-udp-ip-socks5h-clients-use-the-same-listener-for-proxy-side-dns-send-the-full-inbound-payload-protocol-port-settings-streamsettings-sniffing-remark-expirytime-total-enable-settings-streamsettings-and-sniffing-may-be-sent-as-nested-json-objects-preferred-or-as-json-encoded-strings-legacy-vless-empty-fallback-arrays-are-normalized-away-nonempty-fallbacks-cannot-be-combined-with-active-server-decryption'
     - depth: 2
       title: Delete an inbound by ID. Also removes its associated client stats rows.
       url: '#delete-an-inbound-by-id-also-removes-its-associated-client-stats-rows'
@@ -152,22 +155,26 @@ _openapi:
           listen address that the kernel backend cannot honor.
         id: whether-this-host-can-run-an-amneziawg-inbound-on-the-kernel-module-returns-ready-host-blocker-codes-roottoolsmodulenft-and-the-command-that-fixes-them-saving-an-inbound-also-checks-its-features-and-rejects-ipv6-port-forwarding-routethroughxray-or-a-pinned-listen-address-that-the-kernel-backend-cannot-honor
       - content: Return every protocol URL (vless://, vmess://, trojan://, ss://,
-          hysteria://, mtproto) across all inbounds and all of their clients.
-          Links are rendered through the subscription engine, so the configured
-          remark template (name-only display part) is applied per client — the
-          same output the client info/QR pages use. Protocols without a URL form
-          (socks, http, mixed, wireguard, dokodemo, tunnel) contribute nothing.
-          Used by the panel’s "Export all inbound links" action.
-        id: return-every-protocol-url-vless-vmess-trojan-ss-hysteria-mtproto-across-all-inbounds-and-all-of-their-clients-links-are-rendered-through-the-subscription-engine-so-the-configured-remark-template-name-only-display-part-is-applied-per-client--the-same-output-the-client-infoqr-pages-use-protocols-without-a-url-form-socks-http-mixed-wireguard-dokodemo-tunnel-contribute-nothing-used-by-the-panels-export-all-inbound-links-action
+          socks5://, hysteria://, mtproto) across all inbounds and all of their
+          clients. Links are rendered through the subscription engine, so the
+          configured remark template (name-only display part) is applied per
+          client — the same output the client info/QR pages use. Protocols
+          without a URL form (socks, http, mixed, wireguard, dokodemo, tunnel)
+          contribute nothing. Used by the panel’s "Export all inbound links"
+          action.
+        id: return-every-protocol-url-vless-vmess-trojan-ss-socks5-hysteria-mtproto-across-all-inbounds-and-all-of-their-clients-links-are-rendered-through-the-subscription-engine-so-the-configured-remark-template-name-only-display-part-is-applied-per-client--the-same-output-the-client-infoqr-pages-use-protocols-without-a-url-form-socks-http-mixed-wireguard-dokodemo-tunnel-contribute-nothing-used-by-the-panels-export-all-inbound-links-action
       - content: Fetch a single inbound by numeric ID.
         id: fetch-a-single-inbound-by-numeric-id
-      - content: Create a new inbound. Send the full inbound payload (protocol, port,
+      - content: Create a new inbound. A socks5 inbound authenticates attached clients
+          by email and password. Its settings accept udp and an optional
+          advertised UDP ip. SOCKS5H clients use the same listener for
+          proxy-side DNS. Send the full inbound payload (protocol, port,
           settings, streamSettings, sniffing, remark, expiryTime, total,
           enable). settings, streamSettings, and sniffing may be sent as nested
           JSON objects (preferred) or as JSON-encoded strings (legacy). VLESS
           empty fallback arrays are normalized away; nonempty fallbacks cannot
           be combined with active server decryption.
-        id: create-a-new-inbound-send-the-full-inbound-payload-protocol-port-settings-streamsettings-sniffing-remark-expirytime-total-enable-settings-streamsettings-and-sniffing-may-be-sent-as-nested-json-objects-preferred-or-as-json-encoded-strings-legacy-vless-empty-fallback-arrays-are-normalized-away-nonempty-fallbacks-cannot-be-combined-with-active-server-decryption
+        id: create-a-new-inbound-a-socks5-inbound-authenticates-attached-clients-by-email-and-password-its-settings-accept-udp-and-an-optional-advertised-udp-ip-socks5h-clients-use-the-same-listener-for-proxy-side-dns-send-the-full-inbound-payload-protocol-port-settings-streamsettings-sniffing-remark-expirytime-total-enable-settings-streamsettings-and-sniffing-may-be-sent-as-nested-json-objects-preferred-or-as-json-encoded-strings-legacy-vless-empty-fallback-arrays-are-normalized-away-nonempty-fallbacks-cannot-be-combined-with-active-server-decryption
       - content: Delete an inbound by ID. Also removes its associated client stats rows.
         id: delete-an-inbound-by-id-also-removes-its-associated-client-stats-rows
       - content: Delete many inbounds in one call. Processes the list sequentially;

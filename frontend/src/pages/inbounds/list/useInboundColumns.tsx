@@ -246,7 +246,7 @@ export function useInboundColumns({
                 {tunnelNetworkLabel(record.settings)}
               </Tag>,
             );
-          } else if (record.isMixed) {
+          } else if (record.isMixed || record.protocol === 'socks5') {
             tags.push(
               <Tag key="n" color="green">
                 {mixedNetworkLabel(record.settings)}

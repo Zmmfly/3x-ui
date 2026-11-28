@@ -864,7 +864,7 @@ func (s *SubService) loadInboundsBySubId(subId string) ([]*model.Inbound, error)
 		JOIN client_inbounds ON client_inbounds.inbound_id = inbounds.id
 		JOIN clients ON clients.id = client_inbounds.client_id
 		WHERE
-			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','tuic','masque')
+			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','tuic','masque','socks5')
 			AND clients.sub_id = ? AND inbounds.enable = ?
 	)`, subId, true).Order("sub_sort_index ASC").Order("id ASC")
 	if cached {
@@ -1018,8 +1018,8 @@ func mergeStreamFromMaster(childStream, masterStream string) string {
 	return string(out)
 }
 
-// GetLink returns one (inbound, client) pair's links, `\n`-separated per externalProxy;
-// "" for a protocol (socks, http, mixed, wireguard, tunnel) or transport (xdrive) without one.
+// GetLink returns one (inbound, client) pair's links, newline-separated per endpoint.
+// Inbounds without a share format (e.g. mixed, http, tunnel or xdrive) return "".
 func (s *SubService) GetLink(inbound *model.Inbound, email string) string {
 	if network, _ := unmarshalStreamSettings(inbound.StreamSettings)["network"].(string); network == "xdrive" {
 		return ""
@@ -1043,8 +1043,25 @@ func (s *SubService) GetLink(inbound *model.Inbound, email string) string {
 		return s.genAmneziaWGLink(inbound, email)
 	case "tuic":
 		return s.genTuicLink(inbound, email)
+	case model.SOCKS5:
+		return s.genSOCKS5Link(inbound, email)
 	}
 	return ""
+}
+
+func (s *SubService) genSOCKS5Link(inbound *model.Inbound, email string) string {
+	client, ok := s.clientForLink(inbound, email)
+	if !ok || model.ValidateSOCKS5Credentials(client.Email, client.Password) != nil {
+		return ""
+	}
+	credentials := encodeURIComponent(client.Email) + ":" + encodeURIComponent(client.Password)
+	endpoints := s.advertisedEndpoints(inbound)
+	links := make([]string, 0, len(endpoints))
+	for _, e := range endpoints {
+		link := "socks5://" + credentials + "@" + joinHostPort(e.Address, e.Port)
+		links = append(links, buildLinkWithParams(link, nil, s.endpointRemark(inbound, email, e.ep, "")))
+	}
+	return strings.Join(links, "\n")
 }
 
 func (s *SubService) genTuicLink(inbound *model.Inbound, email string) string {

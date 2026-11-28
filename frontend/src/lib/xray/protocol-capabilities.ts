@@ -5,6 +5,21 @@
 // called against a partial-row, a full form value, or a hand-built test
 // fixture without the caller projecting a whole object.
 
+// Protocols whose accounts are managed on the Clients page.
+export const MULTI_CLIENT_PROTOCOLS: ReadonlySet<string> = new Set([
+  'vmess',
+  'vless',
+  'trojan',
+  'shadowsocks',
+  'hysteria',
+  'wireguard',
+  'mtproto',
+  'amneziawg',
+  'tuic',
+  'masque',
+  'socks5',
+]);
+
 const TLS_ELIGIBLE_PROTOCOLS = ['vmess', 'vless', 'trojan', 'shadowsocks'];
 const TLS_NETWORKS = ['tcp', 'ws', 'http', 'grpc', 'httpupgrade', 'xhttp'];
 const REALITY_ELIGIBLE_PROTOCOLS = ['vless', 'trojan'];

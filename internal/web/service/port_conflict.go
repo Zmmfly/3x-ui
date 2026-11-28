@@ -76,7 +76,7 @@ func inboundTransports(protocol model.Protocol, streamSettings, settings string)
 				}
 			}
 		}
-	case model.Mixed:
+	case model.Mixed, model.SOCKS5:
 		// socks/http "mixed" inbound: settings.udp=true means it
 		// also relays udp on the same port (socks5 udp associate).
 		if udpOn, _ := settingsField(settings, "udp").(bool); udpOn {

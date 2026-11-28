@@ -1,3 +1,4 @@
+import { MULTI_CLIENT_PROTOCOLS } from '@/lib/xray/protocol-capabilities';
 import { coerceInboundJsonField } from '@/models/dbinbound';
 import type { HostRecord } from '@/schemas/api/host';
 
@@ -82,21 +83,7 @@ export function readSettings(settings: unknown): {
 }
 
 export function isInboundMultiUser(record: { protocol: string }): boolean {
-  switch (record.protocol) {
-    case 'vmess':
-    case 'vless':
-    case 'trojan':
-    case 'shadowsocks':
-    case 'hysteria':
-    case 'mtproto':
-    case 'wireguard':
-    case 'amneziawg':
-    case 'tuic':
-    case 'masque':
-      return true;
-    default:
-      return false;
-  }
+  return MULTI_CLIENT_PROTOCOLS.has(record.protocol);
 }
 
 /** Max host remarks shown inline before truncating with "+N". */

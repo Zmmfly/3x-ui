@@ -75,6 +75,7 @@ import {
   MasqueSettingsFields,
   MasqueStreamFields,
   MixedFields,
+  SocksUdpFields,
   MtprotoFields,
   ShadowsocksFields,
   TuicFields,
@@ -101,7 +102,10 @@ import SniffingTab from './SniffingTab';
 import type { DBInbound } from '@/models/dbinbound';
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 
-const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({ value: p, label: p }));
+const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({
+  value: p,
+  label: p === Protocols.SOCKS5 ? 'SOCKS5 / SOCKS5H' : p,
+}));
 const SHARE_ADDR_STRATEGIES = ['node', 'listen', 'custom'] as const;
 const SHARE_ADDR_HOSTNAME_RE =
   /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
@@ -918,6 +922,14 @@ export default function InboundFormModal({
 
       {protocol === Protocols.HTTP && <HttpFields />}
       {protocol === Protocols.MIXED && <MixedFields mixedUdpOn={mixedUdpOn} />}
+      {protocol === Protocols.SOCKS5 && (
+        <>
+          <Form.Item label={t('pages.inbounds.info.auth')}>
+            {t('pages.inbounds.form.socks5ClientAuth')}
+          </Form.Item>
+          <SocksUdpFields enabled={mixedUdpOn} />
+        </>
+      )}
 
       {protocol === Protocols.MTPROTO && <MtprotoFields />}
 
@@ -1296,6 +1308,7 @@ export default function InboundFormModal({
                     Protocols.SHADOWSOCKS,
                     Protocols.HTTP,
                     Protocols.MIXED,
+                    Protocols.SOCKS5,
                     Protocols.TUNNEL,
                     Protocols.TUN,
                     Protocols.WIREGUARD,

@@ -94,9 +94,9 @@ func (p *panel) mintToken(name, scope string) string {
 
 // newPanel prepares a panel's database: credentials, a private port, its own
 // sub-server port (two panels on one host would race for 2096) and an admin token.
-func newPanel(t *testing.T, bin, name string) *panel {
+func newPanel(t *testing.T, bin, name string, settings ...model.Setting) *panel {
 	t.Helper()
-	p := preparePanel(t, bin, name)
+	p := preparePanel(t, bin, name, settings...)
 	p.token = p.mintToken("e2e-driver", "admin")
 	return p
 }
@@ -105,7 +105,7 @@ func newPanel(t *testing.T, bin, name string) *panel {
 // while the scopes run in parallel.
 var sharedDBMu sync.Mutex
 
-func preparePanel(t *testing.T, bin, name string) *panel {
+func preparePanel(t *testing.T, bin, name string, settings ...model.Setting) *panel {
 	t.Helper()
 	p := &panel{t: t, name: name, bin: bin, dir: t.TempDir(), port: freePort(t)}
 	for _, d := range []string{"db", "log", "bin"} {
@@ -120,9 +120,14 @@ func preparePanel(t *testing.T, bin, name string) *panel {
 		t.Fatalf("%s: open db: %v", name, err)
 	}
 	db := database.GetDB()
-	db.Exec("DELETE FROM settings WHERE key = ?", "subPort")
-	if err := db.Exec("INSERT INTO settings(key, value) VALUES (?, ?)", "subPort", strconv.Itoa(freePort(t))).Error; err != nil {
-		t.Fatalf("%s: set subPort: %v", name, err)
+	settings = append(settings, model.Setting{Key: "subPort", Value: strconv.Itoa(freePort(t))})
+	for _, setting := range settings {
+		if err := db.Where("key = ?", setting.Key).Delete(&model.Setting{}).Error; err != nil {
+			t.Fatalf("%s: clear %s: %v", name, setting.Key, err)
+		}
+		if err := db.Create(&setting).Error; err != nil {
+			t.Fatalf("%s: set %s: %v", name, setting.Key, err)
+		}
 	}
 	if err := database.CloseDB(); err != nil {
 		t.Fatalf("%s: close db: %v", name, err)

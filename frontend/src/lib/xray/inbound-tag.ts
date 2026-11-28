@@ -40,7 +40,7 @@ function inboundTransports(
           else if (p === 'udp') bits |= UDP;
         }
       }
-    } else if (protocol === 'mixed') {
+    } else if (protocol === 'mixed' || protocol === 'socks5') {
       if (settings.udp === true) bits |= UDP;
     }
   }

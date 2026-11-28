@@ -20,6 +20,7 @@ import type { ClientRecord, InboundOption } from '@/hooks/useClients';
 import { isPostQuantumLink } from '@/lib/xray/inbound-link';
 import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
+import Socks5hCopyButton from '@/pages/inbounds/qr/Socks5hCopyButton';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import ConfigBlock from '@/components/clients/ConfigBlock';
 import {
@@ -776,6 +777,7 @@ export default function ClientInfoModal({
                             onClick={() => copyValue(link)}
                           />
                         </Tooltip>
+                        <Socks5hCopyButton link={link} onCopy={copyValue} />
                         {canQr && (
                           <Popover
                             trigger="click"
