@@ -446,19 +446,22 @@ func (s *InboundService) checkForwardedPortsConflict(ctx portConflictContext, fo
 		if ctx.onNode {
 			continue
 		}
-		var socksPort int
+		var socksPorts []int
 		switch ib.Protocol {
 		case model.AmneziaWG:
 			if amneziawgKernelMode(ib) {
 				continue
 			}
-			socksPort = amneziawgnet.SOCKSPortForInbound(ib.Id)
+			socksPorts = amneziawgnet.ReservedSOCKSPorts(ib.Id)
 		case model.TUIC:
-			socksPort = tuic.SOCKSPortForInbound(ib.Id)
+			socksPorts = []int{tuic.SOCKSPortForInbound(ib.Id)}
 		default:
 			continue
 		}
-		if amneziawg.ForwardedPortsInclude(forwardedPorts, socksPort) {
+		for _, socksPort := range socksPorts {
+			if !amneziawg.ForwardedPortsInclude(forwardedPorts, socksPort) {
+				continue
+			}
 			name := ib.Remark
 			if name == "" {
 				name = ib.Tag

@@ -50,7 +50,7 @@ func TestKernelAWGActivatesOnlyAssignedLocalAndManagedPeers(t *testing.T) {
 			Policy:         []byte(`{"levels":{"4294967295":{"statsUserUplink":true}}}`),
 			InboundConfigs: []xray.InboundConfig{{Tag: "claims-first-port", Port: 40000 + ib.Id%22000}},
 		}
-		if err = injectAmneziawgnetSocks(cfg, []*model.Inbound{payload}); err != nil {
+		if err = injectAmneziawgnetSocks(cfg, []*model.Inbound{payload}, true); err != nil {
 			t.Fatal(err)
 		}
 		if len(want) == 0 {

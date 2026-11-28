@@ -331,9 +331,16 @@ jobs:
         run: |
           set -o pipefail
           make node-e2e 2>&1 | tee /tmp/node-e2e.log
-          if grep -q -- '--- SKIP' /tmp/node-e2e.log; then echo "node-e2e skipped"; exit 1; fi
-          for test in TestClashEgressPoolsRouteClientTraffic TestManagedNodeClientEgress/template \
-                      TestManagedNodeClientEgress/clash TestMTProtoThroughManagedPanel; do
+          # The managed kernel peer requires a guest with the AmneziaWG module loaded.
+          if grep -E '^[[:space:]]*--- SKIP:' /tmp/node-e2e.log | grep -vE '^--- SKIP: TestManagedKernelPeerEgress \('; then
+            echo "node-e2e skipped a required test"
+            exit 1
+          fi
+          for test in TestClashEgressPoolsRouteClientTraffic TestManagedNodeClientEgress \
+                      TestManagedNodeClientEgress/template TestManagedNodeClientEgress/clash \
+                      TestManagedEmbeddedAmneziaWGRelayIsolation TestMTProtoThroughManagedPanel \
+                      TestNodeSync TestNodeGlobalTrafficHeartbeatChain \
+                      TestNodePanelRestartPreservesNodeAndMaster TestSOCKS5ClientLifecycle; do
             grep -Fq -- "--- PASS: $test " /tmp/node-e2e.log || { echo "Missing node E2E result for $test"; exit 1; }
           done
 

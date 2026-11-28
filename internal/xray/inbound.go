@@ -12,6 +12,7 @@ type InboundConfig struct {
 	// TuicRelay owns client revocation outside Xray; its user edits must not restart the core.
 	TuicRelay      bool                 `json:"-"`
 	TuicInboundID  int                  `json:"-"`
+	AmneziaRelayID int                  `json:"-"`      // embedded AmneziaWG loopback listener lease
 	Listen         json_util.RawMessage `json:"listen"` // listen cannot be an empty string
 	Port           int                  `json:"port"`
 	Protocol       string               `json:"protocol"`

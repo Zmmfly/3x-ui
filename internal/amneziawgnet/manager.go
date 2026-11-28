@@ -271,13 +271,11 @@ func (m *Manager) ensureLocked(d Desired) error {
 	return nil
 }
 
-// socksRelayForInstance derives the loopback SOCKS5 relay address/password
-// for inst -- both fully determined by its id and the process-wide
-// password (SOCKSPortForInbound/SocksPassword), so no per-instance state
-// needs threading through Desired/DeviceOptions for this.
+// Resolve the active Xray listener on each flow. A peer device can start before
+// Xray reserves its port, or survive a stop and subsequent restart of the core.
 func socksRelayForInstance(inst amneziawg.Instance) SocksRelay {
 	return SocksRelay{
-		Addr:     fmt.Sprintf("127.0.0.1:%d", SOCKSPortForInbound(inst.Id)),
+		liveAddr: func() string { return fmt.Sprintf("127.0.0.1:%d", SOCKSPortForInbound(inst.Id)) },
 		Password: SocksPassword(),
 	}
 }

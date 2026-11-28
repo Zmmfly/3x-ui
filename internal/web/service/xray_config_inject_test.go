@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -586,13 +587,65 @@ func amneziawgInbound(id int, tag string, clients []model.Client) *model.Inbound
 	return &model.Inbound{Id: id, Tag: tag, Protocol: model.AmneziaWG, Enable: true, Settings: string(settings)}
 }
 
+func TestAmneziaWGAlternateRelaySurvivesPreviewAndRollback(t *testing.T) {
+	const id = 374
+	peer := []model.Client{{Email: "client", Enable: true, PublicKey: "pub", AllowedIPs: []string{"10.8.1.2/32"}}}
+	first := amneziawgInbound(id, "first", peer)
+	preferred := amneziawgnet.PreferredSOCKSPort(id)
+	t.Cleanup(func() { amneziawgnet.RetainSOCKSPorts(nil) })
+	render := func(preview bool, inbounds ...*model.Inbound) *xray.Config {
+		t.Helper()
+		cfg := &xray.Config{}
+		if err := injectAmneziawgnetSocks(cfg, inbounds, preview); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	listen := func(port int) (*net.UDPConn, error) {
+		return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	}
+	render(true, first)
+	other, err := listen(preferred)
+	if err != nil {
+		t.Fatalf("cold preview reserved port %d: %v", preferred, err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	active := render(false, first).InboundConfigs[0]
+	if active.AmneziaRelayID != id || active.Port == preferred {
+		t.Fatalf("unexpected active relay %d on port %d", active.AmneziaRelayID, active.Port)
+	}
+	second := amneziawgInbound(active.Port-amneziawgnet.SOCKSBasePort, "second", peer)
+	for _, preview := range []bool{true, false} {
+		cfg := render(preview, second, first)
+		if cfg.InboundConfigs[0].Port == active.Port || cfg.InboundConfigs[1].Port != active.Port {
+			t.Fatalf("preview=%t preferred slot displaced its running owner", preview)
+		}
+	}
+	secondPort := amneziawgnet.SOCKSPortForInbound(second.Id)
+	// A rejected generation restores the previously active IDs. Only the new
+	// candidate releases its reservation and can subsequently reuse that port.
+	amneziawgnet.RetainSOCKSPorts(map[int]bool{id: true})
+	retired, err := listen(secondPort)
+	if err != nil {
+		t.Fatalf("rolled-back port %d stayed reserved: %v", secondPort, err)
+	}
+	defer retired.Close()
+	if conn, err := listen(active.Port); err == nil {
+		_ = conn.Close()
+		t.Fatalf("running port %d lost its reservation", active.Port)
+	}
+	if !slices.Contains(amneziawgnet.ReservedSOCKSPorts(id), preferred) || !slices.Contains(amneziawgnet.ReservedSOCKSPorts(id), active.Port) {
+		t.Fatalf("public listeners must exclude both ports for inbound %d", id)
+	}
+}
+
 func TestInjectAmneziawgnetSocks_CreatesRelayTaggedWithInboundsOwnTag(t *testing.T) {
 	cfg := egressTestConfig()
 	before := string(cfg.RouterConfig)
 	inbound := amneziawgInbound(7, "awg-7", []model.Client{
 		{Email: "a@x", Enable: true, PublicKey: "pub-a", AllowedIPs: []string{"10.8.1.2/32"}},
 	})
-	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound})
+	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound}, true)
 
 	if len(cfg.InboundConfigs) != 2 {
 		t.Fatalf("expected the relay inbound to be appended, got %d inbounds", len(cfg.InboundConfigs))
@@ -626,7 +679,7 @@ func TestInjectAmneziawgnetSocks_SniffingRouteOnly(t *testing.T) {
 	cfg := egressTestConfig()
 	injectAmneziawgnetSocks(cfg, []*model.Inbound{amneziawgInbound(7, "awg-7", []model.Client{
 		{Email: "a@x", Enable: true, PublicKey: "pub-a", AllowedIPs: []string{"10.8.1.2/32"}},
-	})})
+	})}, true)
 	var sniffing struct {
 		Enabled      bool     `json:"enabled"`
 		DestOverride []string `json:"destOverride"`
@@ -651,7 +704,7 @@ func TestInjectAmneziawgnetSocks_MultipleInboundsEachGetOwnRelay(t *testing.T) {
 	inbound2 := amneziawgInbound(2, "awg-2", []model.Client{
 		{Email: "b@x", Enable: true, PublicKey: "pub-b", AllowedIPs: []string{"10.9.1.2/32"}},
 	})
-	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound1, inbound2})
+	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound1, inbound2}, true)
 
 	if len(cfg.InboundConfigs) != 3 {
 		t.Fatalf("expected one relay inbound per inbound (plus the pre-existing one), got %d inbounds: %+v", len(cfg.InboundConfigs), cfg.InboundConfigs)
@@ -682,7 +735,7 @@ func TestInjectAmneziawgnetSocks_NoQualifyingPeerSkipsRelay(t *testing.T) {
 			cfg := egressTestConfig()
 			inbound := amneziawgInbound(1, "awg-1", []model.Client{c.client})
 			inbound.Enable = c.enable
-			injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound})
+			injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound}, true)
 			if len(cfg.InboundConfigs) != 1 {
 				t.Fatalf("%s must be a no-op, got %d inbounds", c.name, len(cfg.InboundConfigs))
 			}
@@ -704,7 +757,7 @@ func TestInjectAmneziawgnetSocks_AlwaysOnRegardlessOfLegacyRouteThroughXrayField
 		},
 	})
 	inbound := &model.Inbound{Id: 1, Tag: "awg-1", Protocol: model.AmneziaWG, Enable: true, Settings: string(settings)}
-	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound})
+	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound}, true)
 	if len(cfg.InboundConfigs) != 2 {
 		t.Fatalf("the relay inbound must always be created regardless of RouteThroughXray, got %+v", cfg.InboundConfigs)
 	}
@@ -718,7 +771,7 @@ func TestInjectAmneziawgnetSocks_WrongProtocolOrNodeSkipped(t *testing.T) {
 		{Email: "a@x", Enable: true, PublicKey: "pub-a", AllowedIPs: []string{"10.8.1.2/32"}},
 	})
 	nodeHosted.NodeID = &nodeID
-	injectAmneziawgnetSocks(cfg, []*model.Inbound{vless, nodeHosted})
+	injectAmneziawgnetSocks(cfg, []*model.Inbound{vless, nodeHosted}, true)
 	if len(cfg.InboundConfigs) != 1 {
 		t.Fatalf("a non-AmneziaWG or node-hosted inbound must never get a relay inbound, got %+v", cfg.InboundConfigs)
 	}
@@ -734,7 +787,7 @@ func TestInjectAmneziawgnetSocks_TagCollisionSkipsThatInboundOnly(t *testing.T) 
 	inbound2 := amneziawgInbound(2, "awg-2", []model.Client{
 		{Email: "b@x", Enable: true, PublicKey: "pub-b", AllowedIPs: []string{"10.9.1.2/32"}},
 	})
-	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound1, inbound2})
+	injectAmneziawgnetSocks(cfg, []*model.Inbound{inbound1, inbound2}, true)
 
 	// Started with 2 (api + the colliding vless entry); only awg-2's relay
 	// inbound should have been added, awg-1's skipped since its tag is taken.
@@ -780,7 +833,7 @@ func amneziawgV6InboundNotActive(id int, tag string, ipv6Enabled bool, ext6 stri
 // existing (see the "live" tag check) -- every test below calls both, in
 // that order, to match production.
 func injectAmneziawgSocksThenV6(cfg *xray.Config, inbounds []*model.Inbound) {
-	injectAmneziawgnetSocks(cfg, inbounds)
+	injectAmneziawgnetSocks(cfg, inbounds, true)
 	injectAmneziawgV6Egress(cfg, inbounds)
 }
 

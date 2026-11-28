@@ -472,7 +472,7 @@ func (s *XrayService) buildXrayConfig(preview bool) (*xray.Config, error) {
 	if err := loadKernelXrayPeers(database.GetDB(), inbounds); err != nil {
 		return nil, err
 	}
-	if err := injectAmneziawgnetSocks(xrayConfig, inbounds); err != nil {
+	if err := injectAmneziawgnetSocks(xrayConfig, inbounds, preview); err != nil {
 		return nil, err
 	}
 	tuicInstances := configuredTuicInstances(inbounds)
@@ -884,8 +884,29 @@ const amneziawgEgressSniffingSettings = `{"enabled":true,"destOverride":["http",
 // is protocol-blind), and per-inbound traffic totals
 // (internal/web/service/inbound_traffic.go's addClientTraffic) match by
 // exact tag -- reusing it isn't a style choice.
-func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) error {
+func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound, preview bool) error {
 	blocked := kernelClaimedPorts(cfg, inbounds)
+	embeddedUsed := localRelayOccupiedPorts(inbounds)
+	maps.Copy(embeddedUsed, blocked)
+	// Reserve even disabled local rows' preferred slots for future enables.
+	// An active alternate takes precedence when a new row prefers its slot.
+	owners := make(map[int]int)
+	for _, inbound := range inbounds {
+		if inbound.Protocol == model.AmneziaWG && inbound.NodeID == nil && !amneziawgKernelMode(inbound) {
+			owners[amneziawgnet.PreferredSOCKSPort(inbound.Id)] = inbound.Id
+		}
+	}
+	for preferred, id := range maps.Clone(owners) {
+		if current := amneziawgnet.SOCKSPortForInbound(id); current != preferred {
+			owners[current] = id
+		}
+	}
+	for slot := range owners {
+		if embeddedUsed[slot] {
+			delete(owners, slot)
+		}
+		embeddedUsed[slot] = true
+	}
 	existingTags := make(map[string]struct{}, len(cfg.InboundConfigs))
 	for i := range cfg.InboundConfigs {
 		existingTags[cfg.InboundConfigs[i].Tag] = struct{}{}
@@ -921,14 +942,27 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) error 
 			continue
 		}
 
-		port, pass := amneziawgnet.SOCKSPortForInbound(inbound.Id), amneziawgnet.SocksPassword()
+		var port, embeddedID int
+		var err error
+		pass := amneziawgnet.SocksPassword()
 		if inst.KernelMode {
-			var err error
 			port, err = chooseKernelRelayPort(inst, blocked)
 			if err != nil {
 				return err
 			}
 			pass = amneziawgnet.KernelSocksPassword(inbound.Id)
+		} else {
+			current := amneziawgnet.SOCKSPortForInbound(inbound.Id)
+			if owners[current] == inbound.Id {
+				delete(embeddedUsed, current)
+			}
+			port, err = amneziawgnet.SelectSOCKSPort(inbound.Id, embeddedUsed, preview)
+			embeddedUsed[current] = true
+			if err != nil {
+				return fmt.Errorf("embedded AmneziaWG inbound %d: %w", inbound.Id, err)
+			}
+			embeddedUsed[port] = true
+			embeddedID = inbound.Id
 		}
 		blocked[port] = true
 		settings, err := amneziawgnet.SocksInboundSettings(emails, pass)
@@ -948,12 +982,13 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) error 
 
 		existingTags[inbound.Tag] = struct{}{}
 		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
-			Listen:   json_util.RawMessage(`"127.0.0.1"`),
-			Port:     port,
-			Protocol: "socks",
-			Settings: json_util.RawMessage(settings),
-			Sniffing: json_util.RawMessage(amneziawgEgressSniffingSettings),
-			Tag:      inbound.Tag,
+			Listen:         json_util.RawMessage(`"127.0.0.1"`),
+			Port:           port,
+			Protocol:       "socks",
+			Settings:       json_util.RawMessage(settings),
+			Sniffing:       json_util.RawMessage(amneziawgEgressSniffingSettings),
+			AmneziaRelayID: embeddedID,
+			Tag:            inbound.Tag,
 		})
 	}
 	return nil
@@ -995,18 +1030,23 @@ func localRelayOccupiedPorts(inbounds []*model.Inbound) map[int]bool {
 	return used
 }
 
-func retainRunningTuicRelayPorts() {
-	active := make(map[int]bool)
+func retainRunningSidecarRelayPorts() {
+	activeTuic := make(map[int]bool)
+	activeAmnezia := make(map[int]bool)
 	if process := currentXrayProcess(); process != nil && process.IsRunning() {
 		if cfg := process.GetConfig(); cfg != nil {
 			for _, inbound := range cfg.InboundConfigs {
 				if inbound.TuicRelay {
-					active[inbound.TuicInboundID] = true
+					activeTuic[inbound.TuicInboundID] = true
+				}
+				if inbound.AmneziaRelayID > 0 {
+					activeAmnezia[inbound.AmneziaRelayID] = true
 				}
 			}
 		}
 	}
-	tuic.RetainSOCKSPorts(active)
+	tuic.RetainSOCKSPorts(activeTuic)
+	amneziawgnet.RetainSOCKSPorts(activeAmnezia)
 }
 
 func injectTuicRelayWithPorts(cfg *xray.Config, instances []tuic.Instance, used map[int]bool, preview bool) error {
@@ -1719,7 +1759,7 @@ func (s *XrayService) TestRoute(req xray.RouteTestRequest) (*xray.RouteTestResul
 func (s *XrayService) RestartXray(isForce bool) (result error) {
 	lock.Lock()
 	defer lock.Unlock()
-	defer retainRunningTuicRelayPorts()
+	defer retainRunningSidecarRelayPorts()
 	logger.Debug("restart Xray, force:", isForce)
 	if !isForce && isManuallyStopped.Load() {
 		return nil
@@ -2068,7 +2108,7 @@ func (s *XrayService) StopXray() error {
 	isManuallyStopped.Store(true)
 	defer nativeOutbounds.Stop()
 	defer releasePoolHandoffPort()
-	defer retainRunningTuicRelayPorts()
+	defer retainRunningSidecarRelayPorts()
 	logger.Debug("Attempting to stop Xray...")
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {

@@ -30,7 +30,7 @@ func TestManagedKernelPeerEgress(t *testing.T) {
 	if err != nil || len(ifs) != 1 || ifs[0].Flags&net.FlagLoopback == 0 {
 		t.Fatal("requires a loopback-only test guest")
 	}
-	exerciseManagedNodeClientEgress(t, panelBinary(t), false, true)
+	exerciseManagedNodeClientEgress(t, panelBinary(t), false, kernelPeer)
 }
 
 func exerciseKernelPeerPolicy(t *testing.T, master, node *panel, nodeID int, pool string) {
@@ -61,38 +61,9 @@ func exerciseKernelPeerPolicy(t *testing.T, master, node *panel, nodeID int, poo
 		return err == nil, fmt.Sprint(err)
 	})
 	// Run the same kernel lookup protocol as a real remote client.
-	tun, client, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("10.57.0.2")}, nil, 1380)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := device.NewDevice(tun, awgconn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
-	t.Cleanup(d.Close)
-	privHex, _ := wireguard.KeyToHex(cpriv)
-	pubHex, _ := wireguard.KeyToHex(pub)
-	if err := d.IpcSet(fmt.Sprintf("private_key=%s\njc=4\njmin=40\njmax=70\ns1=20\ns2=30\ns3=20\ns4=20\nh1=1001\nh2=1002\nh3=1003\nh4=1004\npublic_key=%s\nendpoint=127.0.0.1:%d\nallowed_ip=0.0.0.0/0\n", privHex, pubHex, port)); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Up(); err != nil {
-		t.Fatal(err)
-	}
+	client := newAmneziaPeer(t, cpriv, pub, port, "10.57.0.2")
 	target := kernelSourceEcho(t)
-	exchange := func(network string) (string, error) {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		defer cancel()
-		conn, err := client.DialContext(ctx, network, target)
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-		due, _ := ctx.Deadline()
-		conn.SetDeadline(due)
-		if _, err := conn.Write([]byte("?")); err != nil {
-			return "", err
-		}
-		var buf [64]byte
-		n, err := conn.Read(buf[:])
-		return string(buf[:n]), err
-	}
+	exchange := func(network string) (string, error) { return amneziaPeerExchange(t, client, target, network) }
 	want := func(source string) {
 		t.Helper()
 		for _, network := range []string{"tcp", "udp"} {
@@ -173,6 +144,44 @@ func exerciseKernelPeerPolicy(t *testing.T, master, node *panel, nodeID int, poo
 	settings(master, "")
 	guard(false)
 	want("10.57.0.2")
+}
+
+func newAmneziaPeer(t *testing.T, cpriv, pub string, port int, clientIP string) *netstack.Net {
+	t.Helper()
+	tun, client, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr(clientIP)}, nil, 1380)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := device.NewDevice(tun, awgconn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	t.Cleanup(d.Close)
+	privHex, _ := wireguard.KeyToHex(cpriv)
+	pubHex, _ := wireguard.KeyToHex(pub)
+	if err := d.IpcSet(fmt.Sprintf("private_key=%s\njc=4\njmin=40\njmax=70\ns1=20\ns2=30\ns3=20\ns4=20\nh1=1001\nh2=1002\nh3=1003\nh4=1004\npublic_key=%s\nendpoint=127.0.0.1:%d\nallowed_ip=0.0.0.0/0\n", privHex, pubHex, port)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Up(); err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func amneziaPeerExchange(t *testing.T, client *netstack.Net, target, network string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	conn, err := client.DialContext(ctx, network, target)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	due, _ := ctx.Deadline()
+	conn.SetDeadline(due)
+	if _, err := conn.Write([]byte("?")); err != nil {
+		return "", err
+	}
+	var buf [64]byte
+	n, err := conn.Read(buf[:])
+	return string(buf[:n]), err
 }
 
 func kernelSourceEcho(t *testing.T) string {

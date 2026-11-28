@@ -484,7 +484,7 @@ func checkAmneziawgnetSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreI
 		if amneziawgKernelMode(c) {
 			continue
 		}
-		if amneziawgnet.SOCKSPortForInbound(c.Id) != inbound.Port {
+		if !slices.Contains(amneziawgnet.ReservedSOCKSPorts(c.Id), inbound.Port) {
 			continue
 		}
 		return &portConflictDetail{
@@ -502,7 +502,7 @@ func checkAmneziawgnetSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreI
 // checkAmneziawgnetSocksRelayCollision reports whether id's embedded relay port
 // is already claimed by another local AmneziaWG inbound, including disabled rows.
 func checkAmneziawgnetSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := amneziawgnet.SOCKSPortForInbound(id)
+	relayPort := amneziawgnet.PreferredSOCKSPort(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("protocol = ? AND node_id IS NULL AND id != ?", model.AmneziaWG, id).
@@ -513,7 +513,7 @@ func checkAmneziawgnetSocksRelayCollision(db *gorm.DB, id int) (*portConflictDet
 		if amneziawgKernelMode(c) {
 			continue
 		}
-		if amneziawgnet.SOCKSPortForInbound(c.Id) != relayPort {
+		if amneziawgnet.PreferredSOCKSPort(c.Id) != relayPort {
 			continue
 		}
 		return &portConflictDetail{
@@ -535,18 +535,25 @@ func amneziawgnetSocksSelfConflict(inbound *model.Inbound, id int) string {
 	if id <= 0 || inbound.NodeID != nil || amneziawgKernelMode(inbound) || !listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
 		return ""
 	}
-	relayPort := amneziawgnet.SOCKSPortForInbound(id)
-	if inbound.Port != relayPort {
+	if !slices.Contains(amneziawgnet.ReservedSOCKSPorts(id), inbound.Port) {
 		return ""
 	}
 	return fmt.Sprintf("WireGuard port %d is inbound #%d's own SOCKS5 relay port on 127.0.0.1; choose a different WireGuard port",
-		relayPort, id)
+		inbound.Port, id)
 }
 
 // checkAmneziawgnetSocksReverseConflict mirrors checkAmneziawgnetSocksConflict:
 // does id's own derived relay port collide with some other inbound's port.
 func checkAmneziawgnetSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := amneziawgnet.SOCKSPortForInbound(id)
+	for _, port := range amneziawgnet.ReservedSOCKSPorts(id) {
+		if hit, err := amneziawgnetRelayPortOwner(db, id, port); hit != nil || err != nil {
+			return hit, err
+		}
+	}
+	return nil, nil
+}
+
+func amneziawgnetRelayPortOwner(db *gorm.DB, id, relayPort int) (*portConflictDetail, error) {
 	if hit, err := mtprotoClientPortOwner(db, relayPort); err != nil || hit != nil {
 		return hit, err
 	}

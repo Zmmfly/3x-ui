@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"sync"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/util/relayport"
 )
 
 // SOCKSBasePort is the first loopback port used for an AmneziaWG inbound's
@@ -16,10 +18,31 @@ const SOCKSBasePort = 65100
 // relayPortSlots is how many ids fit above SOCKSBasePort before wrapping.
 const relayPortSlots = 65535 - SOCKSBasePort
 
-// SOCKSPortForInbound derives one inbound's loopback SOCKS5 relay port from
-// its id, wrapping ids past relayPortSlots so no id ever lacks a port.
-func SOCKSPortForInbound(inboundID int) int {
+// PreferredSOCKSPort is the legacy slot, including for disabled rows.
+func PreferredSOCKSPort(inboundID int) int {
 	return SOCKSBasePort + 1 + (inboundID-1)%relayPortSlots
+}
+
+var socksRelayPorts relayport.Registry
+
+func SOCKSPortForInbound(id int) int {
+	return socksRelayPorts.Lookup(id, PreferredSOCKSPort(id))
+}
+
+func SelectSOCKSPort(id int, used map[int]bool, preview bool) (int, error) {
+	return socksRelayPorts.Select(id, PreferredSOCKSPort(id), SOCKSBasePort+1, 65535, used, preview)
+}
+
+func RetainSOCKSPorts(active map[int]bool) { socksRelayPorts.Retain(active) }
+
+// ReservedSOCKSPorts protects both the preferred slot and an active alternate
+// from public listeners and peer port forwards.
+func ReservedSOCKSPorts(id int) []int {
+	preferred, current := PreferredSOCKSPort(id), SOCKSPortForInbound(id)
+	if preferred == current {
+		return []int{preferred}
+	}
+	return []int{preferred, current}
 }
 
 var (

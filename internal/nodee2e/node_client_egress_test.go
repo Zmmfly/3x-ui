@@ -27,16 +27,24 @@ import (
 // exit uses a third source IP so direct fallback is observable at the target.
 func TestManagedNodeClientEgress(t *testing.T) {
 	bin := panelBinary(t)
-	t.Run("template", func(t *testing.T) { exerciseManagedNodeClientEgress(t, bin, false, false) })
+	t.Run("template", func(t *testing.T) { exerciseManagedNodeClientEgress(t, bin, false, socksPeer) })
 	t.Run("clash", func(t *testing.T) {
 		if os.Getenv("XUI_MIHOMO_BIN") == "" {
 			t.Skip("set XUI_MIHOMO_BIN to the packaged Mihomo")
 		}
-		exerciseManagedNodeClientEgress(t, bin, true, false)
+		exerciseManagedNodeClientEgress(t, bin, true, socksPeer)
 	})
 }
 
-func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash, kernelMode bool) {
+type managedPeerMode int
+
+const (
+	socksPeer managedPeerMode = iota
+	embeddedPeer
+	kernelPeer
+)
+
+func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash bool, mode managedPeerMode) {
 	core := os.Getenv("XRAY_E2E_BINARY")
 	if core == "" {
 		t.Skip("set XRAY_E2E_BINARY or run make node-e2e")
@@ -51,13 +59,19 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash, kernelMode
 	memberPort := freePort(t)
 	memberID := newUUID("private-member")
 	targets := []string{"127.0.0.1/32"}
-	if kernelMode {
+	if mode == kernelPeer {
 		targets = append(targets, "10.57.0.1/32")
 	}
 	freedom := func(tag, source string) map[string]any {
-		return map[string]any{"protocol": "freedom", "tag": tag, "sendThrough": source, "settings": map[string]any{"finalRules": []any{
+		settings := map[string]any{"finalRules": []any{
 			map[string]any{"action": "allow", "ip": targets}, map[string]any{"action": "block"},
-		}}}
+		}}
+		if mode == embeddedPeer {
+			// The client has its own loopback inside the tunnel, so expose the
+			// fixture on a TEST-NET address while preserving each target port.
+			settings["redirect"] = "127.0.0.1:0"
+		}
+		return map[string]any{"protocol": "freedom", "tag": tag, "sendThrough": source, "settings": settings}
 	}
 	upstream := map[string]any{
 		"inbounds":  []any{map[string]any{"listen": "127.0.0.1", "port": memberPort, "protocol": "vless", "settings": map[string]any{"decryption": "none", "clients": []any{map[string]string{"id": memberID}}}}},
@@ -100,7 +114,7 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash, kernelMode
 		exits = append(exits, map[string]any{"tag": memberTag, "protocol": "vless", "settings": map[string]any{"address": "127.0.0.1", "port": memberPort, "id": memberID, "encryption": "none"}})
 	}
 	defaultTag := "master-default"
-	if kernelMode {
+	if mode == kernelPeer {
 		defaultTag = ""
 	}
 	master := makePanel("master", defaultTag, exits...)
@@ -121,7 +135,11 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash, kernelMode
 	if err := json.Unmarshal(raw, &nodeID); err != nil || nodeID.Id == 0 {
 		t.Fatal("node registration failed", err)
 	}
-	if kernelMode {
+	if mode == embeddedPeer {
+		exerciseAmneziaRelayIsolation(t, master, node, nodeID.Id, pool.Tag, echo)
+		return
+	}
+	if mode == kernelPeer {
 		exerciseKernelPeerPolicy(t, master, node, nodeID.Id, pool.Tag)
 		return
 	}
