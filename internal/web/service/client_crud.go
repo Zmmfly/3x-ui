@@ -704,6 +704,8 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 	if err := validateClientEgressSelection(updated.OutboundTag); err != nil {
 		return false, err
 	}
+	edit := lockClientEgressEdit(id)
+	defer edit.release(id)
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
@@ -949,8 +951,19 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 		return false, err
 	}
 	bindingChanged := updated.OutboundTag != nil && *updated.OutboundTag != existing.OutboundTag
-	if updated.OutboundTag != nil || (updated.Email != existing.Email && existing.OutboundTag != "") {
-		defer reconcileClientEgressAfterWrite(&returnedErr, attachedIds)
+	renameUsesEgress, err := clientRenameUsesEgress(existing, updated.Email, attachedIds)
+	if err != nil {
+		return false, err
+	}
+	if bindingChanged || renameUsesEgress || edit.retry {
+		defer func() {
+			var applyErr error
+			reconcileClientEgressAfterWrite(&applyErr, attachedIds)
+			edit.retry = applyErr != nil
+			if applyErr != nil {
+				returnedErr = errors.Join(returnedErr, applyErr)
+			}
+		}()
 	}
 	needRestart, applyErr := fanoutInboundApplies(applies)
 	if applyErr != nil {

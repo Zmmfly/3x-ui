@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -14,6 +15,74 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
+
+// Serialize edits of one client through the committed binding and its runtime
+// acknowledgement. Successful idle entries are dropped; a failed application
+// remains eligible for an identical retry.
+type clientEgressEdit struct {
+	sync.Mutex
+	users int
+	retry bool
+}
+
+var clientEgressEdits = struct {
+	sync.Mutex
+	clients map[int]*clientEgressEdit
+}{clients: make(map[int]*clientEgressEdit)}
+
+func lockClientEgressEdit(id int) *clientEgressEdit {
+	clientEgressEdits.Lock()
+	edit := clientEgressEdits.clients[id]
+	if edit == nil {
+		edit = &clientEgressEdit{}
+		clientEgressEdits.clients[id] = edit
+	}
+	edit.users++
+	clientEgressEdits.Unlock()
+	edit.Lock()
+	return edit
+}
+
+func (e *clientEgressEdit) release(id int) {
+	clientEgressEdits.Lock()
+	e.users--
+	if e.users == 0 && !e.retry {
+		delete(clientEgressEdits.clients, id)
+	}
+	clientEgressEdits.Unlock()
+	e.Unlock()
+}
+
+func clientRenameUsesEgress(existing *model.ClientRecord, newEmail string, inbounds []int) (bool, error) {
+	if existing.Email == newEmail {
+		return false, nil
+	}
+	if existing.OutboundTag != "" {
+		return true, nil
+	}
+	if len(inbounds) == 0 {
+		return false, nil
+	}
+	defaultTag, err := (&SettingService{}).GetDefaultOutboundTag()
+	if err != nil || defaultTag != "" {
+		return defaultTag != "", err
+	}
+	db := database.GetDB()
+	var tags []string
+	if err := db.Model(&model.Inbound{}).Where("id IN ? AND enable = ? AND node_id IS NULL", inbounds, true).Pluck("tag", &tags).Error; err != nil {
+		return false, err
+	}
+	policies, err := ManagedClientEgressAssignments(db, tags)
+	if err != nil {
+		return false, err
+	}
+	for _, users := range policies {
+		if users[""] || users[existing.Email] || users[newEmail] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 // Group clients by listener and exit so a legacy or internal listener can
 // reuse a username without inheriting another account's binding.

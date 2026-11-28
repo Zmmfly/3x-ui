@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -146,5 +149,131 @@ func TestRemovedNodeClientEgressRetriesCommittedGuard(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("retry and deduplication applied the removed policy %d times", calls)
+	}
+}
+
+type formEditNode struct {
+	fakeNodeRuntime
+	beforeUpdate func()
+}
+
+func (*formEditNode) CheckClientEgress(context.Context) error { return nil }
+
+func (n *formEditNode) UpdateUser(ctx context.Context, ib *model.Inbound, email string, client model.Client) error {
+	if n.beforeUpdate != nil {
+		n.beforeUpdate()
+	}
+	return n.fakeNodeRuntime.UpdateUser(ctx, ib, email, client)
+}
+
+func TestUnchangedClientFormSkipsEgressAndRetriesFailedWithdrawal(t *testing.T) {
+	setupBulkDB(t)
+	db := database.GetDB()
+	manager := useTestRuntimeManager(t)
+	node := model.Node{Name: "forms", Address: "127.0.0.1", Port: 2096, ApiToken: "local-fixture", Enable: true, Status: "online"}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	remote := &formEditNode{}
+	manager.SetRuntimeOverride(node.Id, remote)
+	client := model.Client{Email: "forms-account", ID: uuid.NewString(), Enable: true}
+	ordinary := model.Client{Email: "other-form-account", ID: uuid.NewString(), Enable: true}
+	fixtureClients := []model.Client{client, ordinary}
+	ib := model.Inbound{NodeID: &node.Id, Protocol: model.VLESS, Enable: true, Tag: "forms", Port: 58314, Settings: string(mustJSON(t, map[string]any{"clients": fixtureClients, "decryption": "none"})), StreamSettings: `{}`, Sniffing: `{}`}
+	if err := db.Create(&ib).Error; err != nil {
+		t.Fatal(err)
+	}
+	clients := &ClientService{}
+	if err := clients.SyncInbound(nil, ib.Id, fixtureClients); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(email, body string) error {
+		_, err := clients.UpdateByEmailJSON(&InboundService{}, email, []byte(body))
+		return err
+	}
+	noApply := func(email, body string) {
+		t.Helper()
+		isNeedXrayReconcile.Store(false)
+		if err := edit(email, body); err != nil || isNeedXrayReconcile.Load() {
+			t.Fatalf("unchanged form requested egress application: %v, core reconcile=%t", err, isNeedXrayReconcile.Load())
+		}
+	}
+	original := isNeedXrayReconcile.Load()
+	t.Cleanup(func() { isNeedXrayReconcile.Store(original) })
+	noApply(client.Email, `{"comment":"ordinary note","outboundTag":""}`)
+	ordinaryRecord, err := clients.GetRecordByEmail(nil, client.Email)
+	if err != nil || ordinaryRecord.Comment != "ordinary note" {
+		t.Fatalf("ordinary remote edit did not persist the comment: %+v, %v", ordinaryRecord, err)
+	}
+	if err := db.Model(&model.ClientRecord{}).Where("email = ?", client.Email).UpdateColumn("outbound_tag", "direct").Error; err != nil {
+		t.Fatal(err)
+	}
+	noApply(client.Email, `{"comment":"bound note","outboundTag":"direct"}`)
+	withdraw := `{"outboundTag":""}`
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	var first sync.Once
+	remote.beforeUpdate = func() { first.Do(func() { close(entered); <-release }) }
+	completed := make(chan error, 2)
+	go func() { completed <- edit(client.Email, withdraw) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first form edit did not reach the satellite")
+	}
+	go func() { completed <- edit(client.Email, withdraw) }()
+	// Wait until the second edit has claimed the same client, while the first
+	// write is still inside the ordinary satellite RPC.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		clientEgressEdits.Lock()
+		waiting := clientEgressEdits.clients[ordinaryRecord.Id].users
+		clientEgressEdits.Unlock()
+		if waiting == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("overlapping form edits were not tracked together")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	unblock()
+	for range 2 {
+		if err := <-completed; err == nil || !strings.Contains(err.Error(), "cannot publish client egress") {
+			t.Fatalf("overlapping withdrawal did not report the unavailable satellite runtime: %v", err)
+		}
+	}
+	remote.beforeUpdate = nil
+	noApply(ordinary.Email, `{"comment":"unrelated note","outboundTag":""}`)
+	record, err := clients.GetRecordByEmail(nil, client.Email)
+	if err != nil || record.OutboundTag != "" {
+		t.Fatalf("withdrawal was not committed: %+v, %v", record, err)
+	}
+	// Disable the remote listener to make the pending publication succeed, then
+	// re-enable it. A further unchanged form must not publish again.
+	if err := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).UpdateColumn("enable", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := edit(client.Email, withdraw); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).UpdateColumn("enable", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	noApply(client.Email, `{"comment":"recovered note","outboundTag":""}`)
+	noApply(client.Email, `{"email":"renamed-unbound","outboundTag":""}`)
+	if err := (&SettingService{}).saveSetting("defaultOutboundTag", "direct"); err != nil {
+		t.Fatal(err)
+	}
+	noApply("renamed-unbound", `{"comment":"inherited route","outboundTag":""}`)
+	if err := edit("renamed-unbound", `{"email":"renamed-inherited","outboundTag":""}`); err == nil || !strings.Contains(err.Error(), "cannot publish client egress") {
+		t.Fatalf("renamed managed identity did not publish its inherited route: %v", err)
+	}
+	if err := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).UpdateColumn("enable", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := edit("renamed-inherited", `{"outboundTag":""}`); err != nil {
+		t.Fatal(err)
 	}
 }
