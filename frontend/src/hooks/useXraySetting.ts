@@ -78,6 +78,7 @@ export interface UseXraySettingResult {
   clientReverseTags: string[];
   subscriptionOutbounds: unknown[];
   subscriptionOutboundTags: string[];
+  outboundPools: NonNullable<XrayConfigPayload['outboundPools']>;
   outboundsTraffic: OutboundTrafficRow[];
   outboundTestStates: Record<number, OutboundTestState>;
   subscriptionTestStates: Record<string, OutboundTestState>;
@@ -159,6 +160,7 @@ export function useXraySetting(): UseXraySettingResult {
     [config],
   );
   const subscriptionOutboundTags = useMemo(() => config?.subscriptionOutboundTags || [], [config]);
+  const outboundPools = useMemo(() => config?.outboundPools ?? [], [config]);
   const [outboundTestStates, setOutboundTestStates] = useState<Record<number, OutboundTestState>>(
     {},
   );
@@ -514,6 +516,7 @@ export function useXraySetting(): UseXraySettingResult {
       clientReverseTags,
       subscriptionOutbounds,
       subscriptionOutboundTags,
+      outboundPools,
       outboundsTraffic,
       outboundTestStates,
       subscriptionTestStates,
@@ -542,6 +545,7 @@ export function useXraySetting(): UseXraySettingResult {
       clientReverseTags,
       subscriptionOutbounds,
       subscriptionOutboundTags,
+      outboundPools,
       outboundsTraffic,
       outboundTestStates,
       subscriptionTestStates,

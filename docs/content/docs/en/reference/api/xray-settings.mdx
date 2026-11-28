@@ -87,6 +87,22 @@ _openapi:
         issue carries a reason: syntax, fileMissing or categoryMissing.'
       url: '#check-routing-tokens-against-the-databases-on-disk-and-return-only-the-ones-that-do-not-resolve-plain-domains-and-cidrs-are-ignored-each-issue-carries-a-reason-syntax-filemissing-or-categorymissing'
     - depth: 2
+      title: List manual and regional egress pools, available nodes, probe policy,
+        most recent observations and selection weights.
+      url: '#list-manual-and-regional-egress-pools-available-nodes-probe-policy-most-recent-observations-and-selection-weights'
+    - depth: 2
+      title: Create a manual pool with a stable outbound tag.
+      url: '#create-a-manual-pool-with-a-stable-outbound-tag'
+    - depth: 2
+      title: Replace the name and members of a manual pool.
+      url: '#replace-the-name-and-members-of-a-manual-pool'
+    - depth: 2
+      title: Retire a manual pool. Existing references to its tag stop forwarding.
+      url: '#retire-a-manual-pool-existing-references-to-its-tag-stop-forwarding'
+    - depth: 2
+      title: Set the probe interval and automatic exit-country grouping scope.
+      url: '#set-the-probe-interval-and-automatic-exit-country-grouping-scope'
+    - depth: 2
       title: List all outbound subscriptions (remote URLs that supply additional
         outbounds), newest first.
       url: '#list-all-outbound-subscriptions-remote-urls-that-supply-additional-outbounds-newest-first'
@@ -183,6 +199,17 @@ _openapi:
           ones that do not resolve. Plain domains and CIDRs are ignored. Each
           issue carries a reason: syntax, fileMissing or categoryMissing.'
         id: check-routing-tokens-against-the-databases-on-disk-and-return-only-the-ones-that-do-not-resolve-plain-domains-and-cidrs-are-ignored-each-issue-carries-a-reason-syntax-filemissing-or-categorymissing
+      - content: List manual and regional egress pools, available nodes, probe policy,
+          most recent observations and selection weights.
+        id: list-manual-and-regional-egress-pools-available-nodes-probe-policy-most-recent-observations-and-selection-weights
+      - content: Create a manual pool with a stable outbound tag.
+        id: create-a-manual-pool-with-a-stable-outbound-tag
+      - content: Replace the name and members of a manual pool.
+        id: replace-the-name-and-members-of-a-manual-pool
+      - content: Retire a manual pool. Existing references to its tag stop forwarding.
+        id: retire-a-manual-pool-existing-references-to-its-tag-stop-forwarding
+      - content: Set the probe interval and automatic exit-country grouping scope.
+        id: set-the-probe-interval-and-automatic-exit-country-grouping-scope
       - content: List all outbound subscriptions (remote URLs that supply additional
           outbounds), newest first.
         id: list-all-outbound-subscriptions-remote-urls-that-supply-additional-outbounds-newest-first
@@ -217,7 +244,7 @@ export default function Layout(props) {
   return (
     <>
       {props.children}
-      <OpenAPIPage document="./public/openapi.json" webhooks={[]} operations={[{"path":"/panel/api/xray/","method":"post"},{"path":"/panel/api/xray/getDefaultJsonConfig","method":"get"},{"path":"/panel/api/xray/getOutboundsTraffic","method":"get"},{"path":"/panel/api/xray/getXrayResult","method":"get"},{"path":"/panel/api/xray/update","method":"post"},{"path":"/panel/api/xray/warp/{action}","method":"post"},{"path":"/panel/api/xray/nord/{action}","method":"post"},{"path":"/panel/api/xray/pia/{action}","method":"post"},{"path":"/panel/api/xray/resetOutboundsTraffic","method":"post"},{"path":"/panel/api/xray/testOutbound","method":"post"},{"path":"/panel/api/xray/testOutbounds","method":"post"},{"path":"/panel/api/xray/balancerStatus","method":"post"},{"path":"/panel/api/xray/balancerOverride","method":"post"},{"path":"/panel/api/xray/routeTest","method":"post"},{"path":"/panel/api/xray/geodata/files","method":"get"},{"path":"/panel/api/xray/geodata/categories","method":"get"},{"path":"/panel/api/xray/geodata/entries","method":"get"},{"path":"/panel/api/xray/geodata/validate","method":"post"},{"path":"/panel/api/xray/outbound-subs","method":"get"},{"path":"/panel/api/xray/outbound-subs","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}","method":"delete"},{"path":"/panel/api/xray/outbound-subs/{id}/del","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}/refresh","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}/move","method":"post"},{"path":"/panel/api/xray/outbound-subs/parse","method":"post"}]} showTitle />
+      <OpenAPIPage document="./public/openapi.json" webhooks={[]} operations={[{"path":"/panel/api/xray/","method":"post"},{"path":"/panel/api/xray/getDefaultJsonConfig","method":"get"},{"path":"/panel/api/xray/getOutboundsTraffic","method":"get"},{"path":"/panel/api/xray/getXrayResult","method":"get"},{"path":"/panel/api/xray/update","method":"post"},{"path":"/panel/api/xray/warp/{action}","method":"post"},{"path":"/panel/api/xray/nord/{action}","method":"post"},{"path":"/panel/api/xray/pia/{action}","method":"post"},{"path":"/panel/api/xray/resetOutboundsTraffic","method":"post"},{"path":"/panel/api/xray/testOutbound","method":"post"},{"path":"/panel/api/xray/testOutbounds","method":"post"},{"path":"/panel/api/xray/balancerStatus","method":"post"},{"path":"/panel/api/xray/balancerOverride","method":"post"},{"path":"/panel/api/xray/routeTest","method":"post"},{"path":"/panel/api/xray/geodata/files","method":"get"},{"path":"/panel/api/xray/geodata/categories","method":"get"},{"path":"/panel/api/xray/geodata/entries","method":"get"},{"path":"/panel/api/xray/geodata/validate","method":"post"},{"path":"/panel/api/xray/outbound-pools","method":"get"},{"path":"/panel/api/xray/outbound-pools","method":"post"},{"path":"/panel/api/xray/outbound-pools/{id}","method":"post"},{"path":"/panel/api/xray/outbound-pools/{id}","method":"delete"},{"path":"/panel/api/xray/outbound-pools/policy","method":"post"},{"path":"/panel/api/xray/outbound-subs","method":"get"},{"path":"/panel/api/xray/outbound-subs","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}","method":"delete"},{"path":"/panel/api/xray/outbound-subs/{id}/del","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}/refresh","method":"post"},{"path":"/panel/api/xray/outbound-subs/{id}/move","method":"post"},{"path":"/panel/api/xray/outbound-subs/parse","method":"post"}]} showTitle />
     </>
   );
 }

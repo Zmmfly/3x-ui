@@ -791,6 +791,11 @@ func (s *OutboundSubscriptionService) reservedExternalTags(excludeSubID int) map
 	if db == nil {
 		return used
 	}
+	if poolTags, err := knownPoolTags(db); err == nil {
+		for tag := range poolTags {
+			used[tag] = true
+		}
+	}
 	var subs []*model.OutboundSubscription
 	if err := db.Where("id <> ?", excludeSubID).Order("priority asc, id asc").Find(&subs).Error; err != nil {
 		return used
@@ -893,11 +898,16 @@ func (s *OutboundSubscriptionService) ActiveAmneziaWGOutbounds() ([]json.RawMess
 // placed AFTER. Within each group, subscriptions are ordered by Priority (then id)
 // so the admin can control the merged order.
 func (s *OutboundSubscriptionService) activeOutboundsSplit() (prepend []any, appendList []any, err error) {
+	return s.activeOutboundsWithSources(nil)
+}
+
+func (s *OutboundSubscriptionService) activeOutboundsWithSources(sources map[string]int) (prepend []any, appendList []any, err error) {
 	db := database.GetDB()
 	var subs []*model.OutboundSubscription
-	if err := db.Where("enabled = ?", true).Order("priority asc, id asc").Find(&subs).Error; err != nil {
+	if err := db.Where("enabled = ?", true).Order("prepend desc, priority asc, id asc").Find(&subs).Error; err != nil {
 		return nil, nil, err
 	}
+	usedTags := s.templateOutboundTags()
 	ownPorts := xrayOwnPorts()
 	for _, sub := range subs {
 		xmcBudget := maxSubscriptionXMCMasks
@@ -924,15 +934,21 @@ func (s *OutboundSubscriptionService) activeOutboundsSplit() (prepend []any, app
 			forceUserspaceWireguard(ob)
 		}
 		arr, _ = filterOutboundsRejectedByCore(fmt.Sprintf("outbound sub %d", sub.Id), arr)
+		arr = dedupeSubscriptionOutboundList(arr, usedTags)
+		if sources != nil {
+			for _, value := range arr {
+				ob, _ := value.(map[string]any)
+				if tag, _ := ob["tag"].(string); tag != "" {
+					sources[tag] = sub.Id
+				}
+			}
+		}
 		if sub.Prepend {
 			prepend = append(prepend, arr...)
 		} else {
 			appendList = append(appendList, arr...)
 		}
 	}
-	usedTags := s.templateOutboundTags()
-	prepend = dedupeSubscriptionOutboundList(prepend, usedTags)
-	appendList = dedupeSubscriptionOutboundList(appendList, usedTags)
 	return prepend, appendList, nil
 }
 

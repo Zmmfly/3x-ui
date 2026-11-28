@@ -17,6 +17,11 @@ export function useWebSocketBridge() {
 
     const onInvalidate: Handler = (payload) => {
       const p = payload as { type?: string } | undefined;
+      if (p?.type === 'outboundPools') {
+        void queryClient.invalidateQueries({ queryKey: keys.xray.config() });
+        void queryClient.invalidateQueries({ queryKey: keys.xray.outboundPools() });
+        return;
+      }
       if (!p || (p.type !== 'inbounds' && p.type !== 'clients')) return;
       if (invalidateTimer != null) clearTimeout(invalidateTimer);
       invalidateTimer = window.setTimeout(() => {

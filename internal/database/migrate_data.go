@@ -61,6 +61,9 @@ func migrationModels() []any {
 		&model.NodePendingReset{},
 		&model.OutboundSubscription{},
 		&model.SubBalancer{},
+		&model.OutboundPool{},
+		&model.OutboundPoolPolicy{},
+		&model.OutboundHealth{},
 		&model.TuicTrafficReceipt{},
 		&model.XrayTrafficReceipt{},
 		&model.ClientTrafficWindow{},
@@ -231,7 +234,8 @@ func copyTable(src, dst *gorm.DB, mdl any) (int, error) {
 	total := 0
 	for offset := 0; ; offset += batchSize {
 		batchPtr := reflect.New(sliceType)
-		q := src.Model(mdl).Limit(batchSize).Offset(offset)
+		// Retired pool rows reserve their tags so existing routes stay closed after migration.
+		q := src.Unscoped().Model(mdl).Limit(batchSize).Offset(offset)
 		if order != "" {
 			q = q.Order(order)
 		}

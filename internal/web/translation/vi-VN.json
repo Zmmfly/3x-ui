@@ -2249,6 +2249,25 @@
         "allCities": "Tất cả thành phố",
         "moveToTop": "Chuyển lên đầu"
       },
+      "outboundPools": {
+        "title": "Nhóm kết nối đầu ra",
+        "create": "Tạo nhóm",
+        "edit": "Sửa nhóm",
+        "autoRegion": "Nhóm các nút theo khu vực đầu ra",
+        "sources": "Nguồn đăng ký",
+        "allSources": "Mọi đầu ra có thể kiểm tra",
+        "health": "Tình trạng nút",
+        "settings": "Cài đặt kiểm tra",
+        "pending": "Đang chờ lần kiểm tra đầu tiên",
+        "stability": "Tỷ lệ kiểm tra thành công",
+        "jitter": "Độ dao động độ trễ",
+        "trafficRate": "Tốc độ lưu lượng",
+        "lastProbe": "Lần kiểm tra gần nhất",
+        "geoTime": "Thời điểm xác định IP đầu ra",
+        "weight": "Trọng số lựa chọn",
+        "nameError": "Nhập tên có độ dài tối đa 256 byte theo UTF-8.",
+        "intervalError": "Nhập số giây nguyên, ít nhất là 5."
+      },
       "outboundSub": {
         "manage": "Đăng ký",
         "title": "Đăng ký Outbound",

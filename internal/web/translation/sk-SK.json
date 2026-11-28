@@ -2370,6 +2370,25 @@
         "allCities": "Všetky mestá",
         "moveToTop": "Presunúť na začiatok"
       },
+      "outboundPools": {
+        "title": "Skupiny výstupov",
+        "create": "Vytvoriť skupinu",
+        "edit": "Upraviť skupinu",
+        "autoRegion": "Zoskupiť uzly podľa oblasti výstupu",
+        "sources": "Zdrojové odbery",
+        "allSources": "Všetky testovateľné výstupy",
+        "health": "Stav uzlov",
+        "settings": "Nastavenia kontroly",
+        "pending": "Čaká sa na prvú kontrolu",
+        "stability": "Úspešnosť kontrol",
+        "jitter": "Kolísanie latencie",
+        "trafficRate": "Prenosová rýchlosť",
+        "lastProbe": "Posledná kontrola",
+        "geoTime": "Čas zistenia výstupnej IP",
+        "weight": "Váha pri výbere",
+        "nameError": "Zadajte názov s dĺžkou najviac 256 bajtov v UTF-8.",
+        "intervalError": "Zadajte celý počet sekúnd, najmenej 5."
+      },
       "outboundSub": {
         "manage": "Odbery konfigurácií",
         "title": "Odbery výstupov",

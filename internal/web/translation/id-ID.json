@@ -2249,6 +2249,25 @@
         "allCities": "Semua Kota",
         "moveToTop": "Pindahkan ke atas"
       },
+      "outboundPools": {
+        "title": "Kumpulan outbound",
+        "create": "Buat kumpulan",
+        "edit": "Edit kumpulan",
+        "autoRegion": "Kelompokkan node berdasarkan wilayah keluar",
+        "sources": "Langganan sumber",
+        "allSources": "Semua outbound yang dapat diuji",
+        "health": "Kesehatan node",
+        "settings": "Pengaturan pengujian",
+        "pending": "Menunggu pengujian pertama",
+        "stability": "Tingkat keberhasilan pengujian",
+        "jitter": "Variasi latensi",
+        "trafficRate": "Laju trafik",
+        "lastProbe": "Pengujian terakhir",
+        "geoTime": "Waktu pengamatan IP keluar",
+        "weight": "Bobot pemilihan",
+        "nameError": "Masukkan nama hingga 256 byte dalam UTF-8.",
+        "intervalError": "Masukkan jumlah detik berupa bilangan bulat, minimal 5."
+      },
       "outboundSub": {
         "manage": "Langganan",
         "title": "Langganan Outbound",

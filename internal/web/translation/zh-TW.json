@@ -2249,6 +2249,25 @@
         "allCities": "所有城市",
         "moveToTop": "移到頂部"
       },
+      "outboundPools": {
+        "title": "出站池",
+        "create": "新增出站池",
+        "edit": "編輯出站池",
+        "autoRegion": "依出口地區自動分組",
+        "sources": "來源訂閱",
+        "allSources": "所有可探測的出站",
+        "health": "節點健康狀態",
+        "settings": "探測設定",
+        "pending": "等待首次探測",
+        "stability": "探測成功率",
+        "jitter": "延遲變動",
+        "trafficRate": "流量速率",
+        "lastProbe": "上次探測",
+        "geoTime": "出口 IP 觀測時間",
+        "weight": "選擇權重",
+        "nameError": "請輸入名稱，最多 256 個 UTF-8 位元組。",
+        "intervalError": "請輸入至少 5 秒的整數。"
+      },
       "outboundSub": {
         "manage": "訂閱",
         "title": "出站訂閱",

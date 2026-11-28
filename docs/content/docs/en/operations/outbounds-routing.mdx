@@ -132,10 +132,24 @@ pool changes. Supported link schemes: `vmess`, `vless`, `trojan`, `ss`,
 panel or an AmneziaVPN app key). The panel refreshes enabled
 subscriptions on a timer and reloads Xray when something changes.
 
+## Monitor and group outbound nodes
+
+Open **Xray → Outbounds → Outbound pools** to create a named pool and select
+its members. In **Probe settings**, you can enable automatic grouping by exit
+country and choose which subscriptions to include. The panel measures the IP
+and country through each node. A country pool keeps its tag as nodes move
+between regions.
+
+Set the probe interval in seconds (default 300, minimum 5). **Node health**
+shows when the panel last checked the exit, its address, response time, recent
+success rate and traffic rate. Failed or unmeasured nodes receive no new
+connections. Faster and more stable members with less traffic receive a larger
+share. An empty pool refuses new connections.
+
 ## Choose a client's exit
 
 Open **Clients**, edit a client and choose **Client outbound**. Select a manual
-outbound or a node from an enabled outbound subscription. New connections from
+outbound, a node from an enabled outbound subscription or a pool. New connections from
 that client use the selected exit on its attached inbounds.
 
 Under **Panel settings → General**, set **Outbound for unbound clients** to

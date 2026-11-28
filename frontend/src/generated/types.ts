@@ -682,6 +682,25 @@ export interface ClientsSummary {
   total: number;
 }
 
+export interface EgressPoolNode {
+  protocol: string;
+  subscriptionId: number;
+  tag: string;
+}
+
+export interface EgressPoolState {
+  health: Record<string, OutboundHealth>;
+  nodes: EgressPoolNode[];
+  policy: OutboundPoolPolicy;
+  pools: OutboundPool[];
+  subscriptions: EgressPoolSubscription[];
+}
+
+export interface EgressPoolSubscription {
+  id: number;
+  remark: string;
+}
+
 export interface ExternalLinkInput {
   enable?: boolean | null;
   expiryTime?: number;
@@ -1063,6 +1082,36 @@ export interface NodeView {
   xrayError: string;
   xrayState: string;
   xrayVersion: string;
+}
+
+export interface OutboundHealth {
+  checkedAt: number;
+  country: string;
+  delayMs: number;
+  geoUpdatedAt: number;
+  healthy: boolean;
+  ipv4: string;
+  ipv6: string;
+  jitterMs: number;
+  loadBps: number;
+  sampleCount: number;
+  stability: number;
+  tag: string;
+}
+
+export interface OutboundPool {
+  id: number;
+  members: string[];
+  name: string;
+  region?: string | null;
+  tag: string;
+  weights?: Record<string, number>;
+}
+
+export interface OutboundPoolPolicy {
+  autoRegion: boolean;
+  probeInterval: number;
+  subscriptionIds: number[];
 }
 
 export interface OutboundTraffics {

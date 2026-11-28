@@ -25,6 +25,7 @@ export function useOutboundTags(opts?: { excludeBlackhole?: boolean }) {
       for (const t of data?.subscriptionOutboundTags ?? []) {
         if (t) tags.add(t);
       }
+      for (const pool of data?.outboundPools ?? []) tags.add(pool.tag);
       // Balancers are valid routing targets too — injectMtprotoEgress emits a
       // balancerTag rule when the chosen tag names a balancer.
       const balancers = (
@@ -41,6 +42,7 @@ export function useOutboundTags(opts?: { excludeBlackhole?: boolean }) {
 export interface OutboundTagGroups {
   outbounds: string[];
   balancers: string[];
+  poolOptions?: { value: string; label: string }[];
 }
 
 // Same data as useOutboundTags, but keeps outbound and balancer tags apart so a
@@ -63,6 +65,11 @@ export function useOutboundTagGroups(opts?: { excludeBlackhole?: boolean }) {
       for (const t of data?.subscriptionOutboundTags ?? []) {
         if (t) outbounds.add(t);
       }
+      const poolOptions = (data?.outboundPools ?? []).map(({ name, tag }) => ({
+        label: name,
+        value: tag,
+      }));
+      for (const pool of poolOptions) outbounds.add(pool.value);
       const balancers: string[] = [];
       const bal = (
         data?.xraySetting?.routing as { balancers?: Array<{ tag?: string }> } | undefined
@@ -70,7 +77,7 @@ export function useOutboundTagGroups(opts?: { excludeBlackhole?: boolean }) {
       for (const b of bal ?? []) {
         if (b?.tag && !outbounds.has(b.tag)) balancers.push(b.tag);
       }
-      return { outbounds: [...outbounds], balancers };
+      return { outbounds: [...outbounds], balancers, poolOptions };
     },
   });
 }

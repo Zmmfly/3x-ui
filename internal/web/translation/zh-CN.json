@@ -2249,6 +2249,25 @@
         "allCities": "所有城市",
         "moveToTop": "移到顶部"
       },
+      "outboundPools": {
+        "title": "出站池",
+        "create": "新建出站池",
+        "edit": "编辑出站池",
+        "autoRegion": "按出口地区自动分组",
+        "sources": "来源订阅",
+        "allSources": "全部可探测的出站",
+        "health": "节点健康",
+        "settings": "探测设置",
+        "pending": "等待首次探测",
+        "stability": "探测成功率",
+        "jitter": "延迟波动",
+        "trafficRate": "流量速率",
+        "lastProbe": "上次探测",
+        "geoTime": "出口 IP 观测时间",
+        "weight": "选择权重",
+        "nameError": "请填写名称，最多 256 个 UTF-8 字节。",
+        "intervalError": "请输入不少于 5 秒的整数。"
+      },
       "outboundSub": {
         "manage": "订阅",
         "title": "出站订阅",

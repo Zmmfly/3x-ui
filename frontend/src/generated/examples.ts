@@ -775,6 +775,52 @@ export const EXAMPLES: Record<string, unknown> = {
     "onlineCount": 1,
     "total": 2000
   },
+  "EgressPoolNode": {
+    "protocol": "socks",
+    "subscriptionId": 2,
+    "tag": "edge-a"
+  },
+  "EgressPoolState": {
+    "health": {},
+    "nodes": [
+      {
+        "protocol": "socks",
+        "subscriptionId": 2,
+        "tag": "edge-a"
+      }
+    ],
+    "policy": {
+      "autoRegion": true,
+      "probeInterval": 300,
+      "subscriptionIds": [
+        1,
+        2
+      ]
+    },
+    "pools": [
+      {
+        "id": 4,
+        "members": [
+          "edge-a",
+          "edge-b"
+        ],
+        "name": "Office",
+        "region": "DE",
+        "tag": "xui-pool-4",
+        "weights": {}
+      }
+    ],
+    "subscriptions": [
+      {
+        "id": 2,
+        "remark": "Provider"
+      }
+    ]
+  },
+  "EgressPoolSubscription": {
+    "id": 2,
+    "remark": "Provider"
+  },
   "ExternalLinkInput": {
     "enable": true,
     "expiryTime": 0,
@@ -1208,6 +1254,39 @@ export const EXAMPLES: Record<string, unknown> = {
     "xrayError": "",
     "xrayState": "running",
     "xrayVersion": "25.10.31"
+  },
+  "OutboundHealth": {
+    "checkedAt": 1710000000000,
+    "country": "DE",
+    "delayMs": 54,
+    "geoUpdatedAt": 1710000000000,
+    "healthy": true,
+    "ipv4": "192.0.2.1",
+    "ipv6": "2001:db8::1",
+    "jitterMs": 8,
+    "loadBps": 17500,
+    "sampleCount": 10,
+    "stability": 0.95,
+    "tag": "edge-a"
+  },
+  "OutboundPool": {
+    "id": 4,
+    "members": [
+      "edge-a",
+      "edge-b"
+    ],
+    "name": "Office",
+    "region": "DE",
+    "tag": "xui-pool-4",
+    "weights": {}
+  },
+  "OutboundPoolPolicy": {
+    "autoRegion": true,
+    "probeInterval": 300,
+    "subscriptionIds": [
+      1,
+      2
+    ]
   },
   "OutboundTraffics": {
     "down": 0,

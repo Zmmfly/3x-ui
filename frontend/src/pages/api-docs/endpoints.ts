@@ -140,6 +140,16 @@ const outboundSubscriptionBodyParams: EndpointParam[] = [
   },
 ];
 
+const outboundPoolBodyParams: EndpointParam[] = [
+  { name: 'name', in: 'body (json)', type: 'string', desc: 'Display name (1–256 bytes).' },
+  {
+    name: 'members',
+    in: 'body (json)',
+    type: 'string[]',
+    desc: 'One or more probeable outbound tags.',
+  },
+];
+
 const subBalancerBodyParams: EndpointParam[] = [
   {
     name: 'remark',
@@ -2906,6 +2916,62 @@ export const sections: readonly Section[] = [
           },
         ],
         body: 'kind=domain&tokens=geosite:google,geosite:blabla',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/xray/outbound-pools',
+        summary:
+          'List manual and regional egress pools, available nodes, probe policy, most recent observations and selection weights.',
+        responseSchema: 'EgressPoolState',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/xray/outbound-pools',
+        summary: 'Create a manual pool with a stable outbound tag.',
+        params: outboundPoolBodyParams,
+        responseSchema: 'OutboundPool',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/xray/outbound-pools/:id',
+        summary: 'Replace the name and members of a manual pool.',
+        params: [
+          { name: 'id', in: 'path', type: 'integer', desc: 'Pool id.' },
+          ...outboundPoolBodyParams,
+        ],
+        responseSchema: 'OutboundPool',
+      },
+      {
+        method: 'DELETE',
+        path: '/panel/api/xray/outbound-pools/:id',
+        summary: 'Retire a manual pool. Existing references to its tag stop forwarding.',
+        params: [{ name: 'id', in: 'path', type: 'integer', desc: 'Pool id.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/xray/outbound-pools/policy',
+        summary: 'Set the probe interval and automatic exit-country grouping scope.',
+        params: [
+          {
+            name: 'probeInterval',
+            in: 'body (json)',
+            type: 'integer',
+            desc: 'Seconds, minimum 5.',
+          },
+          {
+            name: 'autoRegion',
+            in: 'body (json)',
+            type: 'boolean',
+            desc: 'Maintain region pools.',
+          },
+          {
+            name: 'subscriptionIds',
+            in: 'body (json)',
+            type: 'integer[]',
+            desc: 'Subscriptions to group automatically. An empty list includes every probeable node.',
+          },
+        ],
+        responseSchema: 'OutboundPoolPolicy',
       },
       {
         method: 'GET',

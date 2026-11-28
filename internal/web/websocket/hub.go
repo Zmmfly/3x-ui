@@ -13,6 +13,8 @@ import (
 // MessageType identifies the kind of WebSocket message.
 type MessageType string
 
+const MessageTypeOutboundPools MessageType = "outboundPools"
+
 const (
 	MessageTypeStatus       MessageType = "status"
 	MessageTypeTraffic      MessageType = "traffic"

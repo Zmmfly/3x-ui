@@ -2249,6 +2249,25 @@
         "allCities": "Todas as Cidades",
         "moveToTop": "Mover para o topo"
       },
+      "outboundPools": {
+        "title": "Grupos de saídas",
+        "create": "Criar grupo",
+        "edit": "Editar grupo",
+        "autoRegion": "Agrupar nós por região de saída",
+        "sources": "Assinaturas de origem",
+        "allSources": "Todas as saídas disponíveis para teste",
+        "health": "Saúde dos nós",
+        "settings": "Configurações de teste",
+        "pending": "Aguardando o primeiro teste",
+        "stability": "Taxa de sucesso dos testes",
+        "jitter": "Variação da latência",
+        "trafficRate": "Taxa de tráfego",
+        "lastProbe": "Último teste",
+        "geoTime": "Última verificação do IP de saída",
+        "weight": "Peso de seleção",
+        "nameError": "Insira um nome de até 256 bytes em UTF-8.",
+        "intervalError": "Insira um número inteiro de segundos, no mínimo 5."
+      },
       "outboundSub": {
         "manage": "Assinaturas",
         "title": "Assinaturas de Saída",

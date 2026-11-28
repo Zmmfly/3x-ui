@@ -144,6 +144,36 @@ type TestEgressResult struct {
 	IPv6    string `json:"ipv6,omitempty"`
 	Country string `json:"country,omitempty"`
 	Warp    string `json:"warp,omitempty"`
+
+	// Each location belongs to the IP reported by the same trace response.
+	country4 string
+	country6 string
+}
+
+// Region returns the observed country and only the addresses seen in it. IPv4
+// takes precedence when a dual-stack proxy exits in two different countries.
+func (e *TestEgressResult) Region() (country, ipv4, ipv6 string) {
+	if e == nil {
+		return "", "", ""
+	}
+	normalize := func(s string) string {
+		s = strings.ToUpper(strings.TrimSpace(s))
+		if len(s) != 2 || s[0] < 'A' || s[0] > 'Z' || s[1] < 'A' || s[1] > 'Z' || s == "XX" || s == "ZZ" {
+			return ""
+		}
+		return s
+	}
+	v4, v6 := normalize(e.country4), normalize(e.country6)
+	if v4 != "" {
+		if v6 == v4 {
+			return v4, e.IPv4, e.IPv6
+		}
+		return v4, e.IPv4, ""
+	}
+	if v6 != "" {
+		return v6, "", e.IPv6
+	}
+	return "", "", ""
 }
 
 func (s *OutboundService) testOutboundTCP(outboundJSON string) (*TestOutboundResult, error) {

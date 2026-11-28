@@ -30,6 +30,7 @@ type XraySettingController struct {
 	NordService                 integration.NordService
 	PiaService                  integration.PiaService
 	OutboundSubscriptionService service.OutboundSubscriptionService
+	EgressPoolService           service.EgressPoolService
 	GeodataService              service.GeodataService
 }
 
@@ -63,6 +64,12 @@ func (a *XraySettingController) initRouter(g *gin.RouterGroup) {
 	g.GET("/geodata/categories", a.geodataCategories)
 	g.GET("/geodata/entries", a.geodataEntries)
 	g.POST("/geodata/validate", a.geodataValidate)
+
+	g.GET("/outbound-pools", a.listOutboundPools)
+	g.POST("/outbound-pools", a.saveOutboundPool)
+	g.POST("/outbound-pools/:id", a.saveOutboundPool)
+	g.DELETE("/outbound-pools/:id", a.deleteOutboundPool)
+	g.POST("/outbound-pools/policy", a.setOutboundPoolPolicy)
 
 	// Outbound subscription (remote outbound lists)
 	g.GET("/outbound-subs", a.listOutboundSubs)
@@ -129,6 +136,9 @@ func (a *XraySettingController) getXraySetting(c *gin.Context) {
 	}
 	if subTags, err := a.OutboundSubscriptionService.AllActiveOutboundTags(); err == nil && len(subTags) > 0 {
 		xrayResponse["subscriptionOutboundTags"] = subTags
+	}
+	if options, err := outboundPoolOptions(&a.EgressPoolService); err == nil && len(options) > 0 {
+		xrayResponse["outboundPools"] = options
 	}
 	result, err := json.Marshal(xrayResponse)
 	if err != nil {

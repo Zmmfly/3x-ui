@@ -16,6 +16,7 @@ function configCache() {
       routing: { balancers: [{ tag: 'round-robin' }] },
     },
     subscriptionOutboundTags: ['subscription-node'],
+    outboundPools: [{ tag: 'xui-pool-7', name: 'Tokyo' }],
   });
   return queryClient;
 }
@@ -116,5 +117,7 @@ describe('client outbound binding', () => {
     const picker = await screen.findByRole('combobox', { name: 'Outbound for unbound clients' });
     chooseSelectOption(picker.id, 'subscription-node');
     expect(updateSetting).toHaveBeenCalledWith({ defaultOutboundTag: 'subscription-node' });
+    chooseSelectOption(picker.id, 'Tokyo (xui-pool-7)');
+    expect(updateSetting).toHaveBeenLastCalledWith({ defaultOutboundTag: 'xui-pool-7' });
   });
 });

@@ -2249,6 +2249,25 @@
         "allCities": "Todas las ciudades",
         "moveToTop": "Mover al principio"
       },
+      "outboundPools": {
+        "title": "Grupos de salidas",
+        "create": "Crear grupo",
+        "edit": "Editar grupo",
+        "autoRegion": "Agrupar nodos por región de salida",
+        "sources": "Suscripciones de origen",
+        "allSources": "Todas las salidas disponibles para pruebas",
+        "health": "Estado de los nodos",
+        "settings": "Configuración de las pruebas",
+        "pending": "Esperando la primera prueba",
+        "stability": "Porcentaje de pruebas correctas",
+        "jitter": "Variación de la latencia",
+        "trafficRate": "Velocidad del tráfico",
+        "lastProbe": "Última prueba",
+        "geoTime": "Última comprobación de la IP de salida",
+        "weight": "Peso de selección",
+        "nameError": "Introduce un nombre de hasta 256 bytes en UTF-8.",
+        "intervalError": "Introduce un número entero de segundos, al menos 5."
+      },
       "outboundSub": {
         "manage": "Suscripciones",
         "title": "Suscripciones de salida",

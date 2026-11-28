@@ -32,6 +32,21 @@ describe('websocket bridge outbounds handler', () => {
     globalThis.WebSocket = originalWS;
   });
 
+  it('expires cached route choices when another session changes a pool', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(keys.xray.config(), { outboundPools: [] });
+    queryClient.setQueryData(keys.xray.outboundPools(), { pools: [] });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    renderHook(() => useWebSocketBridge(), { wrapper });
+    const client = getSharedWebSocketClient() as unknown as ListenerMap;
+    for (const handler of client.listeners.get('invalidate') ?? [])
+      handler({ type: 'outboundPools' });
+    expect(queryClient.getQueryState(keys.xray.config())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(keys.xray.outboundPools())?.isInvalidated).toBe(true);
+  });
+
   it('ignores a non-array outbounds push instead of poisoning the cache', () => {
     const queryClient = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (

@@ -715,6 +715,28 @@ export const ClientsSummarySchema = z.object({
 });
 export type ClientsSummary = z.infer<typeof ClientsSummarySchema>;
 
+export const EgressPoolNodeSchema = z.object({
+  protocol: z.string(),
+  subscriptionId: z.number().int(),
+  tag: z.string(),
+});
+export type EgressPoolNode = z.infer<typeof EgressPoolNodeSchema>;
+
+export const EgressPoolStateSchema = z.object({
+  health: z.record(z.string(), z.lazy(() => OutboundHealthSchema)),
+  nodes: z.array(z.lazy(() => EgressPoolNodeSchema)),
+  policy: z.lazy(() => OutboundPoolPolicySchema),
+  pools: z.array(z.lazy(() => OutboundPoolSchema)),
+  subscriptions: z.array(z.lazy(() => EgressPoolSubscriptionSchema)),
+});
+export type EgressPoolState = z.infer<typeof EgressPoolStateSchema>;
+
+export const EgressPoolSubscriptionSchema = z.object({
+  id: z.number().int(),
+  remark: z.string(),
+});
+export type EgressPoolSubscription = z.infer<typeof EgressPoolSubscriptionSchema>;
+
 export const ExternalLinkInputSchema = z.object({
   enable: z.boolean().nullable().optional(),
   expiryTime: z.number().int().optional(),
@@ -1126,6 +1148,39 @@ export const NodeViewSchema = z.object({
   xrayVersion: z.string(),
 });
 export type NodeView = z.infer<typeof NodeViewSchema>;
+
+export const OutboundHealthSchema = z.object({
+  checkedAt: z.number().int(),
+  country: z.string(),
+  delayMs: z.number().int(),
+  geoUpdatedAt: z.number().int(),
+  healthy: z.boolean(),
+  ipv4: z.string(),
+  ipv6: z.string(),
+  jitterMs: z.number(),
+  loadBps: z.number(),
+  sampleCount: z.number().int(),
+  stability: z.number(),
+  tag: z.string(),
+});
+export type OutboundHealth = z.infer<typeof OutboundHealthSchema>;
+
+export const OutboundPoolSchema = z.object({
+  id: z.number().int(),
+  members: z.array(z.string()),
+  name: z.string(),
+  region: z.string().nullable().optional(),
+  tag: z.string(),
+  weights: z.record(z.string(), z.number().int()).optional(),
+});
+export type OutboundPool = z.infer<typeof OutboundPoolSchema>;
+
+export const OutboundPoolPolicySchema = z.object({
+  autoRegion: z.boolean(),
+  probeInterval: z.number().int(),
+  subscriptionIds: z.array(z.number().int()),
+});
+export type OutboundPoolPolicy = z.infer<typeof OutboundPoolPolicySchema>;
 
 export const OutboundTrafficsSchema = z.object({
   down: z.number().int(),

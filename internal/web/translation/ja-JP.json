@@ -2249,6 +2249,25 @@
         "allCities": "すべての都市",
         "moveToTop": "先頭に移動"
       },
+      "outboundPools": {
+        "title": "アウトバウンドプール",
+        "create": "プールを作成",
+        "edit": "プールを編集",
+        "autoRegion": "出口の地域でノードを自動分類",
+        "sources": "対象サブスクリプション",
+        "allSources": "測定可能なすべてのアウトバウンド",
+        "health": "ノードの状態",
+        "settings": "プローブ設定",
+        "pending": "初回測定待ち",
+        "stability": "測定成功率",
+        "jitter": "遅延のばらつき",
+        "trafficRate": "転送速度",
+        "lastProbe": "最終測定",
+        "geoTime": "出口 IP の最終確認",
+        "weight": "選択の重み",
+        "nameError": "UTF-8 で 256 バイト以内の名前を入力してください。",
+        "intervalError": "5 以上の整数で秒数を入力してください。"
+      },
       "outboundSub": {
         "manage": "サブスクリプション",
         "title": "アウトバウンドサブスクリプション",

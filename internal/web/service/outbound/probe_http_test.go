@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +46,7 @@ func (p *stubProcess) Start() error {
 		}
 		p.listeners = append(p.listeners, l)
 		if p.serveSocks {
-			go serveStubSocks(l)
+			go serveStubSocks(l, net.Dial)
 		}
 	}
 	p.running = true
@@ -70,7 +71,7 @@ func (p *stubProcess) GetResult() string {
 
 // serveStubSocks answers SOCKS5 no-auth CONNECTs and pipes to the requested
 // target — just enough protocol for net/http's socks5 client.
-func serveStubSocks(l net.Listener) {
+func serveStubSocks(l net.Listener, dial func(network, address string) (net.Conn, error)) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -115,7 +116,7 @@ func serveStubSocks(l net.Listener) {
 				return
 			}
 			port := int(pb[0])<<8 | int(pb[1])
-			upstream, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+			upstream, err := dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 			if err != nil {
 				c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 				return
@@ -141,7 +142,7 @@ func withStubProcess(t *testing.T, factory func(cfg *xray.Config, configPath str
 func withEgressTraceProbe(t *testing.T, probe func(*url.URL) *TestEgressResult) {
 	t.Helper()
 	orig := egressTraceProbe
-	egressTraceProbe = probe
+	egressTraceProbe = func(_ context.Context, u *url.URL) *TestEgressResult { return probe(u) }
 	t.Cleanup(func() { egressTraceProbe = orig })
 }
 
@@ -363,7 +364,7 @@ func TestTestOutboundsInputValidation(t *testing.T) {
 		t.Error("expected error for invalid JSON")
 	}
 
-	big := make([]any, maxBatchItems+1)
+	big := make([]any, MaxProbeBatchSize+1)
 	for i := range big {
 		big[i] = map[string]any{"tag": fmt.Sprintf("t%d", i), "protocol": "socks"}
 	}
@@ -619,7 +620,7 @@ func TestProbeThroughSocksTransportFailure(t *testing.T) {
 	}()
 
 	var result TestOutboundResult
-	probeThroughSocks(l.Addr().(*net.TCPAddr).Port, "http://127.0.0.1:9/", 2*time.Second, false, &result)
+	probeThroughSocks(context.Background(), l.Addr().(*net.TCPAddr).Port, httpProbe{url: "http://127.0.0.1:9/"}, 2*time.Second, &result)
 	if result.Success || result.Error == "" {
 		t.Errorf("expected transport failure, got %+v", result)
 	}

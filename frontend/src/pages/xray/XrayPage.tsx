@@ -67,6 +67,7 @@ export default function XrayPage() {
     clientReverseTags,
     subscriptionOutbounds,
     subscriptionOutboundTags,
+    outboundPools,
     outboundsTraffic,
     outboundTestStates,
     subscriptionTestStates,
@@ -243,6 +244,7 @@ export default function XrayPage() {
             subscriptionTestStates={subscriptionTestStates}
             testingAll={testingAll}
             inboundTags={inboundTags}
+            outboundPools={outboundPools}
             subscriptionOutbounds={subscriptionOutbounds}
             subscriptionOutboundTags={subscriptionOutboundTags}
             isMobile={isMobile}

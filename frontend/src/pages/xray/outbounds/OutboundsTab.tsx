@@ -21,6 +21,7 @@ import {
 import {
   PlusOutlined,
   CloudOutlined,
+  ClusterOutlined,
   ApiOutlined,
   MoreOutlined,
   RetweetOutlined,
@@ -62,6 +63,7 @@ import { originalOutboundIndex } from './outbounds-tab-helpers';
 import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
+import OutboundPoolsModal from './OutboundPoolsModal';
 
 const defaultOutboundSubscriptionUserAgent = '3x-ui-outbound-sub/1.0';
 
@@ -92,6 +94,7 @@ interface OutboundsTabProps {
   inboundTags: string[];
   subscriptionOutbounds?: unknown[];
   subscriptionOutboundTags?: string[];
+  outboundPools?: { name: string; tag: string }[];
   isMobile: boolean;
   onResetTraffic: (tag: string) => void;
   onTest: (index: number, mode: string) => void;
@@ -113,6 +116,7 @@ export default function OutboundsTab({
   inboundTags: _inboundTags,
   subscriptionOutbounds,
   subscriptionOutboundTags,
+  outboundPools,
   isMobile,
   onResetTraffic,
   onTest,
@@ -134,6 +138,7 @@ export default function OutboundsTab({
   const [existingTags, setExistingTags] = useState<string[]>([]);
 
   // Subscription manager (CRUD + reorder + refresh + preview)
+  const [poolsOpen, setPoolsOpen] = useState(false);
   const [subDrawerOpen, setSubDrawerOpen] = useState(false);
   const [subs, setSubs] = useState<OutboundSub[]>([]);
   const [subsLoading, setSubsLoading] = useState(false);
@@ -191,8 +196,9 @@ export default function OutboundsTab({
     for (const tag of subscriptionOutboundTags || []) {
       if (tag) tags.add(tag);
     }
+    for (const pool of outboundPools ?? []) tags.add(pool.tag);
     return [...tags];
-  }, [templateSettings?.outbounds, editingIndex, subscriptionOutboundTags]);
+  }, [templateSettings?.outbounds, editingIndex, subscriptionOutboundTags, outboundPools]);
 
   const mutate = useCallback(
     (mutator: (next: XraySettingsValue) => void) => {
@@ -561,6 +567,9 @@ export default function OutboundsTab({
               <Button icon={<CloudOutlined aria-hidden />} onClick={openSubManager}>
                 {t('pages.xray.outboundSub.manage')}
               </Button>
+              <Button icon={<ClusterOutlined aria-hidden />} onClick={() => setPoolsOpen(true)}>
+                {t('pages.xray.outboundPools.title')}
+              </Button>
               <Dropdown
                 trigger={['click']}
                 menu={{
@@ -711,6 +720,7 @@ export default function OutboundsTab({
         )}
       </Space>
 
+      {poolsOpen && <OutboundPoolsModal onClose={() => setPoolsOpen(false)} />}
       <Modal
         title={t('pages.xray.outboundSub.title')}
         open={subDrawerOpen}

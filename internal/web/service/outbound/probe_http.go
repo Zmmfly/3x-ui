@@ -51,8 +51,8 @@ const (
 	// batchPortsReadyTimeout bounds the wait for the temp instance to open
 	// its test inbounds.
 	batchPortsReadyTimeout = 10 * time.Second
-	// maxBatchItems caps one batch request; the frontend chunks below this.
-	maxBatchItems = 50
+	// MaxProbeBatchSize caps one temporary Xray instance and one API request.
+	MaxProbeBatchSize = 50
 	// tcpBatchConcurrency caps parallel TCP-mode items in a batch (each item
 	// already dials its endpoints concurrently).
 	tcpBatchConcurrency = 8
@@ -69,6 +69,15 @@ const (
 // instance, which is too expensive to run in parallel). TCP-mode probes are
 // dial-only and don't need the semaphore.
 var httpTestSemaphore sync.Mutex
+
+// ErrProbeBusy lets a scheduled probe retry without counting a missed sample as a failure.
+var ErrProbeBusy = errors.New("another outbound test is already running")
+
+type httpProbe struct {
+	url      string
+	coldOnly bool
+	pool     bool
+}
 
 // batchProcess is the slice of xray.Process the batch engine needs; a seam
 // so unit tests can stub the process without an xray binary.
@@ -132,7 +141,10 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 	if err := json.Unmarshal([]byte(outboundJSON), &ob); err != nil {
 		return &TestOutboundResult{Mode: probeModeLabel(mode), Success: false, Error: fmt.Sprintf("Invalid outbound JSON: %v", err)}, nil
 	}
-	results := s.testOutboundsParsed([]map[string]any{ob}, testURL, allOutboundsJSON, mode, panelDNS)
+	results, err := s.testOutboundsParsed(context.Background(), []map[string]any{ob}, testURL, allOutboundsJSON, mode, panelDNS, false)
+	if err != nil {
+		return nil, err
+	}
 	return results[0], nil
 }
 
@@ -141,12 +153,22 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 // supplies the config context (sockopt.dialerProxy chains); testURL falls
 // back to the default probe URL when empty.
 func (s *OutboundService) TestOutbounds(outboundsJSON string, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) ([]*TestOutboundResult, error) {
+	return s.testOutbounds(context.Background(), outboundsJSON, testURL, allOutboundsJSON, mode, panelDNS, false)
+}
+
+// ProbePoolOutbounds measures configured nodes through the same SOCKS routes as
+// the panel's manual test. An unavailable probe runner is a missed observation.
+func (s *OutboundService) ProbePoolOutbounds(ctx context.Context, outboundsJSON, testURL, allOutboundsJSON string, panelDNS json_util.RawMessage) ([]*TestOutboundResult, error) {
+	return s.testOutbounds(ctx, outboundsJSON, testURL, allOutboundsJSON, "http", panelDNS, true)
+}
+
+func (s *OutboundService) testOutbounds(ctx context.Context, outboundsJSON, testURL, allOutboundsJSON, mode string, panelDNS json_util.RawMessage, pool bool) ([]*TestOutboundResult, error) {
 	var raw []json.RawMessage
 	if err := json.Unmarshal([]byte(outboundsJSON), &raw); err != nil {
 		return nil, fmt.Errorf("invalid outbounds JSON: %w", err)
 	}
-	if len(raw) > maxBatchItems {
-		return nil, fmt.Errorf("too many outbounds in one request (max %d)", maxBatchItems)
+	if len(raw) > MaxProbeBatchSize {
+		return nil, fmt.Errorf("too many outbounds in one request (max %d)", MaxProbeBatchSize)
 	}
 	items := make([]map[string]any, len(raw))
 	for i, r := range raw {
@@ -155,13 +177,16 @@ func (s *OutboundService) TestOutbounds(outboundsJSON string, testURL string, al
 			items[i] = ob
 		}
 	}
-	return s.testOutboundsParsed(items, testURL, allOutboundsJSON, mode, panelDNS), nil
+	return s.testOutboundsParsed(ctx, items, testURL, allOutboundsJSON, mode, panelDNS, pool)
 }
 
 // testOutboundsParsed splits items into the TCP lane (direct dials, bounded
 // worker pool) and the HTTP lane (one shared temp xray instance), runs both,
 // and returns results aligned with items. A nil item marks unparseable input.
-func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) []*TestOutboundResult {
+func (s *OutboundService) testOutboundsParsed(ctx context.Context, items []map[string]any, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage, pool bool) ([]*TestOutboundResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	results := make([]*TestOutboundResult, len(items))
 
 	modeLabel := probeModeLabel(mode)
@@ -169,7 +194,7 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 	if probeLabel == "tcp" {
 		probeLabel = "http"
 	}
-	realDelay := mode == "real"
+	probe := httpProbe{url: testURL, coldOnly: mode == "real", pool: pool}
 
 	type tcpEntry struct {
 		idx int
@@ -241,7 +266,7 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 	}
 
 	if len(httpItems) == 0 {
-		return results
+		return results, nil
 	}
 
 	failAll := func(msg string) {
@@ -255,40 +280,48 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 	if allOutboundsJSON != "" {
 		if err := json.Unmarshal([]byte(allOutboundsJSON), &allOutbounds); err != nil {
 			failAll(fmt.Sprintf("Invalid allOutbounds JSON: %v", err))
-			return results
+			return results, nil
 		}
 	}
 
-	if testURL == "" {
-		testURL = defaultTestURL
+	if probe.url == "" {
+		probe.url = defaultTestURL
 	}
 
 	if !httpTestSemaphore.TryLock() {
+		if pool {
+			return nil, ErrProbeBusy
+		}
 		failAll("Another outbound test is already running, please wait")
-		return results
+		return results, nil
 	}
 	defer httpTestSemaphore.Unlock()
 
 	dns := probeDNS(panelDNS)
-	retryPerItem, err := runHTTPProbeBatch(httpItems, allOutbounds, testURL, realDelay, dns)
+	retryPerItem, err := runHTTPProbeBatch(ctx, httpItems, allOutbounds, probe, dns)
 	if err == nil {
-		return results
+		return results, nil
+	}
+	if pool {
+		// Scheduled batches use the running core's validated configuration.
+		// A runner startup or exit failure provides no observation of any node.
+		return nil, err
 	}
 	if !retryPerItem || len(httpItems) == 1 {
 		failAll(err.Error())
-		return results
+		return results, nil
 	}
 	// The shared process never came up — one structurally-bad outbound can
 	// poison the whole batch config. Retry each item in its own isolated
 	// instance so the broken outbound reports xray's real error and the
 	// rest still get tested. Serial: the poisoned case fails fast (~1s).
 	for _, it := range httpItems {
-		if _, ferr := runHTTPProbeBatch([]*httpBatchItem{it}, allOutbounds, testURL, realDelay, dns); ferr != nil {
+		if _, ferr := runHTTPProbeBatch(ctx, []*httpBatchItem{it}, allOutbounds, probe, dns); ferr != nil {
 			it.result.Success = false
 			it.result.Error = ferr.Error()
 		}
 	}
-	return results
+	return results, nil
 }
 
 // runHTTPProbeBatch makes one shared-process attempt for the given items,
@@ -297,7 +330,10 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 // whether splitting the batch into per-item instances could help (true for
 // start failures / early exits that a poisoned config would explain, false
 // for environmental failures like a missing binary or no free ports).
-func runHTTPProbeBatch(items []*httpBatchItem, allOutbounds []any, testURL string, realDelay bool, dns json_util.RawMessage) (retryPerItem bool, err error) {
+func runHTTPProbeBatch(ctx context.Context, items []*httpBatchItem, allOutbounds []any, probe httpProbe, dns json_util.RawMessage) (retryPerItem bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	ports, release, err := reserveLoopbackPorts(len(items))
 	if err != nil {
 		return false, fmt.Errorf("Failed to reserve test ports: %w", err)
@@ -332,7 +368,10 @@ func runHTTPProbeBatch(items []*httpBatchItem, allOutbounds []any, testURL strin
 		return true, fmt.Errorf("Failed to start test xray instance: %w", err)
 	}
 
-	if err := waitForPortsReady(proc, ports, batchPortsReadyTimeout); err != nil {
+	if err := waitForPortsReady(ctx, proc, ports, batchPortsReadyTimeout); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		return err.exited, err
 	}
 
@@ -342,14 +381,24 @@ func runHTTPProbeBatch(items []*httpBatchItem, allOutbounds []any, testURL strin
 		wg.Add(1)
 		go func(it *httpBatchItem, port int) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case <-ctx.Done():
+				return
+			case sem <- struct{}{}:
+			}
 			defer func() { <-sem }()
-			probeThroughSocks(port, testURL, httpProbeTimeout, realDelay, it.result)
+			probeThroughSocks(ctx, port, probe, httpProbeTimeout, it.result)
 		}(items[i], ports[i])
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 
 	if !proc.IsRunning() {
+		if probe.pool {
+			return false, errors.New("Xray probe process exited")
+		}
 		detail := proc.GetResult()
 		for _, it := range items {
 			if !it.result.Success {
@@ -371,14 +420,17 @@ func (e *portsReadyError) Error() string { return e.msg }
 
 // waitForPortsReady polls until every test inbound accepts connections,
 // aborting as soon as the process exits.
-func waitForPortsReady(proc batchProcess, ports []int, timeout time.Duration) *portsReadyError {
+func waitForPortsReady(ctx context.Context, proc batchProcess, ports []int, timeout time.Duration) *portsReadyError {
 	deadline := time.Now().Add(timeout)
 	for _, port := range ports {
 		for {
+			if err := ctx.Err(); err != nil {
+				return &portsReadyError{msg: err.Error()}
+			}
 			if !proc.IsRunning() {
 				return &portsReadyError{msg: "Xray process exited: " + proc.GetResult(), exited: true}
 			}
-			conn, err := (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(context.Background(), "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+			conn, err := (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
 			if err == nil {
 				conn.Close()
 				break
@@ -511,7 +563,7 @@ func outboundsContainTag(outbounds []any, tag string) bool {
 // the established tunnel — falling back to the cold total if the warm request
 // fails. The test URL's hostname is resolved by xray (Go's SOCKS5 client
 // sends the domain to the proxy), so DNS goes through the outbound too.
-func probeThroughSocks(port int, testURL string, timeout time.Duration, realDelay bool, result *TestOutboundResult) {
+func probeThroughSocks(ctx context.Context, port int, probe httpProbe, timeout time.Duration, result *TestOutboundResult) {
 	proxyURL := &url.URL{Scheme: "socks5", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
 	tr := &http.Transport{
 		Proxy:               http.ProxyURL(proxyURL),
@@ -569,7 +621,7 @@ func probeThroughSocks(port int, testURL string, timeout time.Duration, realDela
 		},
 	}
 
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(context.Background(), trace), http.MethodGet, testURL, nil)
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodGet, probe.url, nil)
 	if err != nil {
 		result.Error = err.Error()
 		return
@@ -579,6 +631,16 @@ func probeThroughSocks(port int, testURL string, timeout time.Duration, realDela
 	if err != nil {
 		result.Error = err.Error()
 		return
+	}
+	// A pool can use an operator's own Cloudflare-compatible trace endpoint.
+	// The very response that proved this route reachable identifies its exit.
+	useProbeTrace := probe.pool && strings.HasSuffix(req.URL.Path, egressTracePath)
+	if useProbeTrace && resp.StatusCode == http.StatusOK {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		if err == nil {
+			result.Egress = &TestEgressResult{}
+			applyEgressTrace(result.Egress, parseCloudflareTrace(string(body)))
+		}
 	}
 	drainAndClose(resp)
 
@@ -595,14 +657,14 @@ func probeThroughSocks(port int, testURL string, timeout time.Duration, realDela
 	}
 
 	delay := coldDelay
-	if !realDelay {
-		if warmDelay, ok := timedWarmGet(client, testURL); ok {
+	if !probe.coldOnly {
+		if warmDelay, ok := timedWarmGet(ctx, client, probe.url); ok {
 			delay = warmDelay
 		}
 	}
 	result.Delay = max(delay, 1)
-	if !realDelay {
-		result.Egress = egressTraceProbe(proxyURL)
+	if !probe.coldOnly && !useProbeTrace {
+		result.Egress = egressTraceProbe(ctx, proxyURL)
 	}
 }
 
@@ -611,8 +673,8 @@ func probeThroughSocks(port int, testURL string, timeout time.Duration, realDela
 // Cloudflare address directly, when available, while keeping the TLS SNI as
 // cloudflare.com. Failures are intentionally ignored by the caller: egress
 // metadata is diagnostic, not reachability.
-func probeEgressTrace(proxyURL *url.URL) *TestEgressResult {
-	ipv4, ipv6 := cloudflareTraceTargets()
+func probeEgressTrace(ctx context.Context, proxyURL *url.URL) *TestEgressResult {
+	ipv4, ipv6 := cloudflareTraceTargets(ctx)
 	if ipv4 == nil && ipv6 == nil {
 		return nil
 	}
@@ -638,14 +700,14 @@ func probeEgressTrace(proxyURL *url.URL) *TestEgressResult {
 	if ipv6 != nil {
 		targets = append(targets, ipv6)
 	}
-	results := make(chan map[string]string, len(targets))
-	for _, target := range targets {
-		go func(ip net.IP) {
-			results <- fetchCloudflareTrace(client, ip)
-		}(target)
+	results := make([]map[string]string, len(targets))
+	var wg sync.WaitGroup
+	for i, target := range targets {
+		wg.Go(func() { results[i] = fetchCloudflareTrace(ctx, client, target) })
 	}
-	for range targets {
-		applyEgressTrace(egress, <-results)
+	wg.Wait()
+	for _, values := range results {
+		applyEgressTrace(egress, values)
 	}
 	if egress.IPv4 == "" && egress.IPv6 == "" && egress.Country == "" && egress.Warp == "" {
 		return nil
@@ -654,8 +716,8 @@ func probeEgressTrace(proxyURL *url.URL) *TestEgressResult {
 	return egress
 }
 
-func cloudflareTraceTargets() (net.IP, net.IP) {
-	ctx, cancel := context.WithTimeout(context.Background(), egressTraceTimeout)
+func cloudflareTraceTargets(ctx context.Context) (net.IP, net.IP) {
+	ctx, cancel := context.WithTimeout(ctx, egressTraceTimeout)
 	defer cancel()
 
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, egressTraceHost)
@@ -681,7 +743,7 @@ func cloudflareTraceTargets() (net.IP, net.IP) {
 	return ipv4, ipv6
 }
 
-func fetchCloudflareTrace(client *http.Client, ip net.IP) map[string]string {
+func fetchCloudflareTrace(ctx context.Context, client *http.Client, ip net.IP) map[string]string {
 	if ip == nil {
 		return nil
 	}
@@ -690,7 +752,7 @@ func fetchCloudflareTrace(client *http.Client, ip net.IP) map[string]string {
 		Host:   net.JoinHostPort(ip.String(), "443"),
 		Path:   egressTracePath,
 	}).String()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, traceURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, traceURL, nil)
 	if err != nil {
 		return nil
 	}
@@ -717,13 +779,19 @@ func applyEgressTrace(egress *TestEgressResult, values map[string]string) {
 	if ip := net.ParseIP(values["ip"]); ip != nil {
 		if ip.To4() != nil {
 			if egress.IPv4 == "" {
-				egress.IPv4 = values["ip"]
+				egress.IPv4 = ip.String()
+				egress.country4 = values["loc"]
 			}
 		} else if egress.IPv6 == "" {
-			egress.IPv6 = values["ip"]
+			egress.IPv6 = ip.String()
+			egress.country6 = values["loc"]
 		}
 	}
-	if egress.Country == "" {
+	if egress.country4 != "" {
+		egress.Country = egress.country4
+	} else if egress.country6 != "" {
+		egress.Country = egress.country6
+	} else if egress.Country == "" {
 		egress.Country = values["loc"]
 	}
 	if values["warp"] == "on" || egress.Warp == "" {
@@ -749,8 +817,8 @@ func parseCloudflareTrace(body string) map[string]string {
 
 // timedWarmGet re-issues the probe request over the transport's kept-alive
 // connection and returns its duration — the tunnel's per-request round-trip.
-func timedWarmGet(client *http.Client, testURL string) (int64, bool) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, testURL, nil)
+func timedWarmGet(ctx context.Context, client *http.Client, testURL string) (int64, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
 	if err != nil {
 		return 0, false
 	}

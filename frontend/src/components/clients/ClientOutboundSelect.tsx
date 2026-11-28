@@ -8,6 +8,7 @@ type Props = Pick<SelectProps<string>, 'id' | 'value' | 'placeholder' | 'onBlur'
 
 export default function ClientOutboundSelect({ value, onChange, ...props }: Props) {
   const { data, isFetching } = useOutboundTagGroups();
+  const poolNames = new Map(data?.poolOptions?.map(({ value, label }) => [value, label]));
   return (
     <Select<string>
       {...props}
@@ -16,7 +17,10 @@ export default function ClientOutboundSelect({ value, onChange, ...props }: Prop
       showSearch={{ optionFilterProp: 'label' }}
       loading={isFetching}
       value={value || undefined}
-      options={data?.outbounds.map((tag) => ({ label: tag, value: tag }))}
+      options={data?.outbounds.map((tag) => ({
+        label: poolNames.has(tag) ? `${poolNames.get(tag)} (${tag})` : tag,
+        value: tag,
+      }))}
       onChange={(tag) => onChange?.(tag ?? '')}
     />
   );

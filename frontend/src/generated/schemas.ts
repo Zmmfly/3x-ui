@@ -2984,6 +2984,84 @@ export const SCHEMAS: Record<string, unknown> = {
     ],
     "type": "object"
   },
+  "EgressPoolNode": {
+    "properties": {
+      "protocol": {
+        "example": "socks",
+        "type": "string"
+      },
+      "subscriptionId": {
+        "example": 2,
+        "type": "integer"
+      },
+      "tag": {
+        "example": "edge-a",
+        "type": "string"
+      }
+    },
+    "required": [
+      "protocol",
+      "subscriptionId",
+      "tag"
+    ],
+    "type": "object"
+  },
+  "EgressPoolState": {
+    "properties": {
+      "health": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/OutboundHealth"
+        },
+        "type": "object"
+      },
+      "nodes": {
+        "items": {
+          "$ref": "#/components/schemas/EgressPoolNode"
+        },
+        "type": "array"
+      },
+      "policy": {
+        "$ref": "#/components/schemas/OutboundPoolPolicy"
+      },
+      "pools": {
+        "items": {
+          "$ref": "#/components/schemas/OutboundPool"
+        },
+        "type": "array"
+      },
+      "subscriptions": {
+        "items": {
+          "$ref": "#/components/schemas/EgressPoolSubscription"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "health",
+      "nodes",
+      "policy",
+      "pools",
+      "subscriptions"
+    ],
+    "type": "object"
+  },
+  "EgressPoolSubscription": {
+    "properties": {
+      "id": {
+        "example": 2,
+        "type": "integer"
+      },
+      "remark": {
+        "example": "Provider",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "remark"
+    ],
+    "type": "object"
+  },
   "ExternalLinkInput": {
     "description": "ExternalLinkInput is one row from the client form's Links tab.",
     "properties": {
@@ -4724,6 +4802,150 @@ export const SCHEMAS: Record<string, unknown> = {
       "xrayError",
       "xrayState",
       "xrayVersion"
+    ],
+    "type": "object"
+  },
+  "OutboundHealth": {
+    "properties": {
+      "checkedAt": {
+        "example": 1710000000000,
+        "format": "int64",
+        "type": "integer"
+      },
+      "country": {
+        "example": "DE",
+        "type": "string"
+      },
+      "delayMs": {
+        "example": 54,
+        "format": "int64",
+        "type": "integer"
+      },
+      "geoUpdatedAt": {
+        "example": 1710000000000,
+        "format": "int64",
+        "type": "integer"
+      },
+      "healthy": {
+        "example": true,
+        "type": "boolean"
+      },
+      "ipv4": {
+        "example": "192.0.2.1",
+        "type": "string"
+      },
+      "ipv6": {
+        "example": "2001:db8::1",
+        "type": "string"
+      },
+      "jitterMs": {
+        "example": 8,
+        "type": "number"
+      },
+      "loadBps": {
+        "example": 17500,
+        "type": "number"
+      },
+      "sampleCount": {
+        "example": 10,
+        "format": "int64",
+        "type": "integer"
+      },
+      "stability": {
+        "example": 0.95,
+        "type": "number"
+      },
+      "tag": {
+        "example": "edge-a",
+        "type": "string"
+      }
+    },
+    "required": [
+      "checkedAt",
+      "country",
+      "delayMs",
+      "geoUpdatedAt",
+      "healthy",
+      "ipv4",
+      "ipv6",
+      "jitterMs",
+      "loadBps",
+      "sampleCount",
+      "stability",
+      "tag"
+    ],
+    "type": "object"
+  },
+  "OutboundPool": {
+    "description": "Region is null for operator-managed pools. Country pools retain their ID when empty.",
+    "properties": {
+      "id": {
+        "example": 4,
+        "type": "integer"
+      },
+      "members": {
+        "example": [
+          "edge-a",
+          "edge-b"
+        ],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "name": {
+        "example": "Office",
+        "type": "string"
+      },
+      "region": {
+        "example": "DE",
+        "nullable": true,
+        "type": "string"
+      },
+      "tag": {
+        "example": "xui-pool-4",
+        "type": "string"
+      },
+      "weights": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "id",
+      "members",
+      "name",
+      "tag"
+    ],
+    "type": "object"
+  },
+  "OutboundPoolPolicy": {
+    "properties": {
+      "autoRegion": {
+        "example": true,
+        "type": "boolean"
+      },
+      "probeInterval": {
+        "example": 300,
+        "type": "integer"
+      },
+      "subscriptionIds": {
+        "example": [
+          1,
+          2
+        ],
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "autoRegion",
+      "probeInterval",
+      "subscriptionIds"
     ],
     "type": "object"
   },

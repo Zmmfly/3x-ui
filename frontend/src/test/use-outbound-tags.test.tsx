@@ -13,8 +13,9 @@ afterEach(() => {
 
 // The core lowercases a protocol id before it resolves the handler, so a
 // template that spells the block outbound "Blackhole" still drops traffic.
-function mockConfig() {
+function mockConfig(outboundPools?: { name: string; tag: string }[]) {
   const payload = {
+    outboundPools,
     xraySetting: {
       outbounds: [
         { tag: 'direct', protocol: 'freedom' },
@@ -54,6 +55,19 @@ describe('outbound tag pickers', () => {
 
     await waitFor(() => expect(result.current.data).toBeDefined());
     expect(result.current.data?.outbounds).toEqual(['direct', 'warp']);
+  });
+
+  it('offers a named runtime pool as an outbound in both route pickers', async () => {
+    mockConfig([{ tag: 'xui-pool-2', name: 'Backup' }]);
+    const { result } = renderHook(
+      () => ({ flat: useOutboundTags(), groups: useOutboundTagGroups() }),
+      { wrapper: wrapperFor() },
+    );
+    await waitFor(() => expect(result.current.flat.data).toContain('xui-pool-2'));
+    expect(result.current.groups.data?.outbounds).toContain('xui-pool-2');
+    expect(result.current.groups.data?.poolOptions).toEqual([
+      { label: 'Backup', value: 'xui-pool-2' },
+    ]);
   });
 
   it('offers every tag when the caller does not exclude blocks', async () => {

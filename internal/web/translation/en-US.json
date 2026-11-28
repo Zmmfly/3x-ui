@@ -2370,6 +2370,25 @@
         "allCities": "All Cities",
         "moveToTop": "Move to top"
       },
+      "outboundPools": {
+        "title": "Outbound pools",
+        "create": "Create pool",
+        "edit": "Edit pool",
+        "autoRegion": "Group nodes by exit region",
+        "sources": "Source subscriptions",
+        "allSources": "All eligible outbounds",
+        "health": "Node health",
+        "settings": "Probe settings",
+        "pending": "Awaiting first probe",
+        "stability": "Probe success rate",
+        "jitter": "Latency variation",
+        "trafficRate": "Traffic rate",
+        "lastProbe": "Last probe",
+        "geoTime": "Exit IP observed",
+        "weight": "Selection weight",
+        "nameError": "Enter a name of up to 256 UTF-8 bytes.",
+        "intervalError": "Enter a whole number of seconds, at least 5."
+      },
       "outboundSub": {
         "manage": "Subscriptions",
         "title": "Outbound Subscriptions",

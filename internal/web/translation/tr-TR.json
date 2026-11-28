@@ -2249,6 +2249,25 @@
         "allCities": "Tüm Şehirler",
         "moveToTop": "En üste taşı"
       },
+      "outboundPools": {
+        "title": "Çıkış havuzları",
+        "create": "Havuz oluştur",
+        "edit": "Havuzu düzenle",
+        "autoRegion": "Düğümleri çıkış bölgesine göre grupla",
+        "sources": "Kaynak abonelikler",
+        "allSources": "Test edilebilir tüm çıkışlar",
+        "health": "Düğüm durumu",
+        "settings": "Test ayarları",
+        "pending": "İlk test bekleniyor",
+        "stability": "Test başarı oranı",
+        "jitter": "Gecikme değişimi",
+        "trafficRate": "Trafik hızı",
+        "lastProbe": "Son test",
+        "geoTime": "Çıkış IP adresinin ölçüm zamanı",
+        "weight": "Seçim ağırlığı",
+        "nameError": "UTF-8 biçiminde en fazla 256 bayt uzunluğunda bir ad girin.",
+        "intervalError": "En az 5 olacak şekilde saniye cinsinden bir tam sayı girin."
+      },
       "outboundSub": {
         "manage": "Abonelikler",
         "title": "Giden Bağlantı Abonelikleri",
