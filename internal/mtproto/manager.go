@@ -289,7 +289,7 @@ func (m *Manager) Ensure(inst Instance) error {
 
 // sweepOrphansLocked kills mtg processes left running by a previous x-ui run,
 // exactly once per process lifetime and before any of our own mtg are started.
-// Because x-ui owns every mtg process, anything alive at this point is an orphan
+// Only this panel's inactive owner and exact managed configuration identify an orphan
 // that would otherwise keep holding an inbound port with a stale secret.
 func (m *Manager) sweepOrphansLocked() {
 	if m.swept {

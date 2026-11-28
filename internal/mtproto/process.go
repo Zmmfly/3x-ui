@@ -163,6 +163,7 @@ func (p *Process) Start() error {
 		return errors.New("mtg is already running")
 	}
 	cmd := exec.CommandContext(context.Background(), GetBinaryPath(), "run", p.configPath)
+	setMtgOwner(cmd)
 	cmd.Stdout = p.logWriter
 	cmd.Stderr = p.logWriter
 	done := make(chan struct{})
