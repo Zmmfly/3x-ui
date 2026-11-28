@@ -2,6 +2,7 @@
 export const EXAMPLES: Record<string, unknown> = {
   "AllSetting": {
     "datepicker": "",
+    "defaultOutboundTag": null,
     "discordAdminIds": "",
     "discordBotBackup": false,
     "discordBotEnable": false,
@@ -204,6 +205,7 @@ export const EXAMPLES: Record<string, unknown> = {
   },
   "AllSettingView": {
     "datepicker": "",
+    "defaultOutboundTag": null,
     "discordAdminIds": "",
     "discordBotBackup": false,
     "discordBotEnable": false,
@@ -492,6 +494,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "id": "",
     "keepAlive": 0,
     "limitIp": 0,
+    "outboundTag": null,
     "password": "",
     "preSharedKey": "",
     "privateKey": "",
@@ -615,6 +618,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "keepAlive": 0,
     "limitHwid": 0,
     "limitIp": 0,
+    "outboundTag": "",
     "password": "",
     "preSharedKey": "",
     "privateKey": "",

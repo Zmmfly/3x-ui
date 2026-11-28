@@ -31,6 +31,11 @@
           "datepicker": {
             "type": "string"
           },
+          "defaultOutboundTag": {
+            "description": "A missing key from older settings forms preserves the stored default.",
+            "nullable": true,
+            "type": "string"
+          },
           "discordAdminIds": {
             "type": "string"
           },
@@ -892,6 +897,11 @@
       "AllSettingView": {
         "properties": {
           "datepicker": {
+            "type": "string"
+          },
+          "defaultOutboundTag": {
+            "description": "A missing key from older settings forms preserves the stored default.",
+            "nullable": true,
             "type": "string"
           },
           "discordAdminIds": {
@@ -2079,6 +2089,11 @@
             "description": "IP limit for this client",
             "type": "integer"
           },
+          "outboundTag": {
+            "description": "Empty selects the panel default. An omitted field preserves an existing binding.",
+            "nullable": true,
+            "type": "string"
+          },
           "password": {
             "description": "Client password",
             "type": "string"
@@ -2403,6 +2418,9 @@
           },
           "limitIp": {
             "type": "integer"
+          },
+          "outboundTag": {
+            "type": "string"
           },
           "password": {
             "type": "string"
@@ -9956,7 +9974,7 @@
                 "properties": {
                   "client": {
                     "type": "object",
-                    "description": "Client fields: email, subId, id (uuid), password, auth, flow, totalGB, expiryTime, limitIp, limitHwid, tgId (numeric Telegram user ID, 0 = none), comment, enable. Protocol-specific: secret and adTag (mtproto), privateKey, publicKey, preSharedKey, allowedIPs and keepAlive (WireGuard)."
+                    "description": "Client fields: email, subId, id (uuid), password, auth, flow, totalGB, expiryTime, limitIp, limitHwid, tgId (numeric Telegram user ID, 0 = none), comment, enable, outboundTag (an empty tag inherits the default client exit). Protocol-specific: secret and adTag (mtproto), privateKey, publicKey, preSharedKey, allowedIPs and keepAlive (WireGuard)."
                   },
                   "inboundIds": {
                     "type": "array",

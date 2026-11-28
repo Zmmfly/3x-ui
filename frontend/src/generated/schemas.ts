@@ -5,6 +5,11 @@ export const SCHEMAS: Record<string, unknown> = {
       "datepicker": {
         "type": "string"
       },
+      "defaultOutboundTag": {
+        "description": "A missing key from older settings forms preserves the stored default.",
+        "nullable": true,
+        "type": "string"
+      },
       "discordAdminIds": {
         "type": "string"
       },
@@ -866,6 +871,11 @@ export const SCHEMAS: Record<string, unknown> = {
   "AllSettingView": {
     "properties": {
       "datepicker": {
+        "type": "string"
+      },
+      "defaultOutboundTag": {
+        "description": "A missing key from older settings forms preserves the stored default.",
+        "nullable": true,
         "type": "string"
       },
       "discordAdminIds": {
@@ -2053,6 +2063,11 @@ export const SCHEMAS: Record<string, unknown> = {
         "description": "IP limit for this client",
         "type": "integer"
       },
+      "outboundTag": {
+        "description": "Empty selects the panel default. An omitted field preserves an existing binding.",
+        "nullable": true,
+        "type": "string"
+      },
       "password": {
         "description": "Client password",
         "type": "string"
@@ -2377,6 +2392,9 @@ export const SCHEMAS: Record<string, unknown> = {
       },
       "limitIp": {
         "type": "integer"
+      },
+      "outboundTag": {
+        "type": "string"
       },
       "password": {
         "type": "string"

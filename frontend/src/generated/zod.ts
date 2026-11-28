@@ -17,6 +17,7 @@ export type Protocol = z.infer<typeof ProtocolSchema>;
 
 export const AllSettingSchema = z.object({
   datepicker: z.string(),
+  defaultOutboundTag: z.string().nullable().optional(),
   discordAdminIds: z.string(),
   discordBotBackup: z.boolean(),
   discordBotEnable: z.boolean(),
@@ -221,6 +222,7 @@ export type AllSetting = z.infer<typeof AllSettingSchema>;
 
 export const AllSettingViewSchema = z.object({
   datepicker: z.string(),
+  defaultOutboundTag: z.string().nullable().optional(),
   discordAdminIds: z.string(),
   discordBotBackup: z.boolean(),
   discordBotEnable: z.boolean(),
@@ -505,6 +507,7 @@ export const ClientSchema = z.object({
   id: z.string().optional(),
   keepAlive: z.union([z.number().int(), z.string()]).optional(),
   limitIp: z.number().int(),
+  outboundTag: z.string().nullable().optional(),
   password: z.string().optional(),
   preSharedKey: z.string().optional(),
   privateKey: z.string().optional(),
@@ -582,6 +585,7 @@ export const ClientRecordSchema = z.object({
   keepAlive: z.union([z.number().int(), z.string()]),
   limitHwid: z.number().int(),
   limitIp: z.number().int(),
+  outboundTag: z.string().optional(),
   password: z.string(),
   preSharedKey: z.string(),
   privateKey: z.string(),

@@ -1,0 +1,197 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+)
+
+// Group clients by listener and exit so a legacy or internal listener can
+// reuse a username without inheriting another account's binding.
+type clientEgressRoute struct {
+	inbound string // empty for the default across managed listeners
+	tag     string
+	users   []string
+}
+
+func injectClientEgress(cfg *xray.Config, inbounds []*model.Inbound) error {
+	var inboundTags []string
+	for _, ib := range inbounds {
+		if ib.Enable && ib.NodeID == nil && ib.Tag != "" {
+			inboundTags = append(inboundTags, ib.Tag)
+		}
+	}
+	if len(inboundTags) == 0 {
+		return nil
+	}
+	slices.Sort(inboundTags)
+	defaultTag, err := (&SettingService{}).GetDefaultOutboundTag()
+	if err != nil {
+		return err
+	}
+	var bindings []struct{ Email, OutboundTag, InboundTag string }
+	if err := database.GetDB().Model(&model.ClientRecord{}).
+		Select("clients.email, clients.outbound_tag, i.tag AS inbound_tag").
+		Joins("JOIN client_inbounds ci ON ci.client_id = clients.id JOIN inbounds i ON i.id = ci.inbound_id").
+		Where("clients.outbound_tag <> '' AND i.node_id IS NULL AND i.enable = ? AND i.tag <> ''", true).
+		Order("i.tag, clients.outbound_tag, clients.email").Scan(&bindings).Error; err != nil {
+		return err
+	}
+
+	var routes []clientEgressRoute
+	for _, b := range bindings {
+		if len(routes) == 0 || routes[len(routes)-1].tag != b.OutboundTag || routes[len(routes)-1].inbound != b.InboundTag {
+			routes = append(routes, clientEgressRoute{inbound: b.InboundTag, tag: b.OutboundTag})
+		}
+		route := &routes[len(routes)-1]
+		route.users = append(route.users, b.Email)
+	}
+	if defaultTag != "" {
+		routes = append(routes, clientEgressRoute{tag: defaultTag})
+	}
+	if len(routes) == 0 {
+		return nil
+	}
+
+	routing := map[string]any{}
+	if len(cfg.RouterConfig) > 0 {
+		if err := json.Unmarshal(cfg.RouterConfig, &routing); err != nil {
+			return err
+		}
+	}
+	if routing == nil {
+		routing = map[string]any{}
+	}
+	if script, _ := routing["script"].(string); script != "" && !routingScriptRefused(routing) {
+		return errors.New("client outbound routing requires a rules-based Xray router; a routing script is configured")
+	}
+
+	var outbounds []json.RawMessage
+	if len(cfg.OutboundConfigs) > 0 {
+		if err := json.Unmarshal(cfg.OutboundConfigs, &outbounds); err != nil {
+			return err
+		}
+	}
+	protocols := make(map[string]string, len(outbounds))
+	var dropTag string
+	for _, raw := range outbounds {
+		var ob struct{ Tag, Protocol string }
+		if err := json.Unmarshal(raw, &ob); err != nil {
+			return err
+		}
+		protocols[ob.Tag] = strings.ToLower(ob.Protocol)
+		if dropTag == "" && protocols[ob.Tag] == "blackhole" {
+			dropTag = ob.Tag
+		}
+	}
+	for i := range routes {
+		if _, exists := protocols[routes[i].tag]; exists {
+			continue
+		}
+		// A subscription node may disappear between refreshes. Keep the
+		// assignment and drop its traffic until that specific node returns.
+		if dropTag == "" {
+			dropTag = "xui-egress-unavailable"
+			for protocols[dropTag] != "" || routingTagIsBalancer(routing, dropTag) {
+				dropTag += "-"
+			}
+			raw, err := json.Marshal(map[string]string{"protocol": "blackhole", "tag": dropTag})
+			if err != nil {
+				return err
+			}
+			outbounds = append(outbounds, raw)
+			cfg.OutboundConfigs, err = json.Marshal(outbounds)
+			if err != nil {
+				return err
+			}
+		}
+		routes[i].tag = dropTag
+	}
+
+	// Preserve the template's actual allow/deny order. A matching ordinary
+	// allow before a deny still permits the connection, via its selected exit.
+	// Infrastructure and block rules retain their original targets. Untouched
+	// users always reach the original rules in their original order.
+	rules, _ := routing["rules"].([]any)
+	dnsGroups := collectPrivateDnsAllowGroups(json.RawMessage(cfg.DNSConfig))
+	protected := func(rule map[string]any) bool {
+		tag, _ := rule["outboundTag"].(string)
+		return protocols[tag] == "blackhole" || protocols[tag] == "dns" || managedDnsAllowRule(rule, dnsGroups)
+	}
+	lastProtected := -1
+	for i, item := range rules {
+		if rule, ok := item.(map[string]any); ok && protected(rule) {
+			lastProtected = i
+		}
+	}
+	merged := make([]any, 0, len(rules)+len(routes))
+	for _, item := range rules[:lastProtected+1] {
+		if rule, ok := item.(map[string]any); ok && !protected(rule) {
+			for _, route := range routes {
+				if matched := route.rule(rule, inboundTags); matched != nil {
+					merged = append(merged, matched)
+				}
+			}
+		}
+		merged = append(merged, item)
+	}
+	for _, route := range routes {
+		merged = append(merged, route.rule(nil, inboundTags))
+	}
+	routing["rules"] = append(merged, rules[lastProtected+1:]...)
+	cfg.RouterConfig, err = json.Marshal(routing)
+	return err
+}
+
+func (r clientEgressRoute) rule(original map[string]any, inboundTags []string) map[string]any {
+	if r.inbound != "" {
+		inboundTags = []string{r.inbound}
+	}
+	if allowed := readInboundTags(original["inboundTag"]); len(allowed) > 0 {
+		inboundTags = slices.DeleteFunc(slices.Clone(inboundTags), func(tag string) bool { return !slices.Contains(allowed, tag) })
+		if len(inboundTags) == 0 {
+			return nil
+		}
+	}
+	users := r.users
+	if allowed := readInboundTags(original["user"]); len(allowed) > 0 && users != nil {
+		users = slices.DeleteFunc(slices.Clone(users), func(email string) bool {
+			for _, matcher := range allowed {
+				if pattern, ok := strings.CutPrefix(matcher, "regexp:"); ok && pattern != "" {
+					if matches, _ := regexp.MatchString(pattern, email); matches {
+						return false
+					}
+				} else if matcher == email {
+					return false
+				}
+			}
+			return true
+		})
+		if len(users) == 0 {
+			return nil
+		}
+	}
+	rule := map[string]any{"type": "field"}
+	maps.Copy(rule, original)
+	delete(rule, "balancerTag")
+	delete(rule, "ruleTag") // only the original rule owns its ID
+	rule["inboundTag"] = inboundTags
+	rule["outboundTag"] = r.tag
+	if users != nil {
+		exact := slices.Clone(users)
+		for i, email := range exact {
+			if strings.HasPrefix(email, "regexp:") {
+				exact[i] = "regexp:^" + regexp.QuoteMeta(email) + "$"
+			}
+		}
+		rule["user"] = exact
+	}
+	return rule
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,6 +141,9 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 		attachClients = append(attachClients, clientsToAdd)
 	}
 
+	if slices.ContainsFunc(records, func(rec *model.ClientRecord) bool { return rec.OutboundTag != "" }) {
+		defer (&XrayService{}).ReconcileNow()
+	}
 	attachResults, attachPanics := fanoutInboundResults(attachIds, addFanoutLimit(attachAnyTunnel), func(i int) inboundApplyOutcome {
 		nr, err := s.AddInboundClient(inboundSvc, &model.Inbound{Id: attachIds[i], Settings: attachPayloads[i]})
 		return inboundApplyOutcome{needRestart: nr, err: err}
@@ -200,6 +204,7 @@ func (s *ClientService) BulkDetach(inboundSvc *InboundService, emails []string, 
 	emailOrder := make([]string, 0, len(emails))
 	emailRepr := make(map[string]string, len(emails))
 	emailFailed := make(map[string]bool, len(emails))
+	egressChanged := false
 	seenEmail := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		if email == "" {
@@ -234,6 +239,10 @@ func (s *ClientService) BulkDetach(inboundSvc *InboundService, emails []string, 
 		}
 		emailOrder = append(emailOrder, key)
 		emailRepr[key] = rec.Email
+		egressChanged = egressChanged || rec.OutboundTag != ""
+	}
+	if egressChanged {
+		defer (&XrayService{}).ReconcileNow()
 	}
 
 	needRestart := false
@@ -905,6 +914,12 @@ func (s *ClientService) BulkDelete(inboundSvc *InboundService, emails []string, 
 	if err != nil {
 		return result, false, err
 	}
+	for _, rec := range recordsByEmail {
+		if rec.OutboundTag != "" {
+			defer (&XrayService{}).ReconcileNow()
+			break
+		}
+	}
 	tombstoneEmails := make([]string, 0, len(recordsByEmail))
 	for _, email := range cleanEmails {
 		if recordsByEmail[email] != nil {
@@ -1475,6 +1490,13 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 	}
 
 	needRestart := false
+	for _, item := range prep {
+		existing := existingByEmail[strings.ToLower(item.client.Email)]
+		if existing.OutboundTag != "" || (item.client.OutboundTag != nil && *item.client.OutboundTag != "") {
+			defer (&XrayService{}).ReconcileNow()
+			break
+		}
+	}
 	createResults, createPanics := fanoutInboundResults(inboundOrder, addFanoutLimit(createAnyTunnel), func(i int) inboundApplyOutcome {
 		ibId := inboundOrder[i]
 		payload, e := json.Marshal(map[string][]model.Client{"clients": byInbound[ibId]})
@@ -1511,7 +1533,16 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 			skip(prep[idx].client.Email, reason[idx])
 			continue
 		}
-		if err := s.setClientLimitHwidByEmail(prep[idx].client.Email, prep[idx].limitHwid); err != nil {
+		client := prep[idx].client
+		if prep[idx].reused && client.OutboundTag != nil {
+			existing := existingByEmail[strings.ToLower(client.Email)]
+			if err := db.Model(&model.ClientRecord{}).Where("id = ?", existing.Id).
+				UpdateColumn("outbound_tag", *client.OutboundTag).Error; err != nil {
+				skip(client.Email, err.Error())
+				continue
+			}
+		}
+		if err := s.setClientLimitHwidByEmail(client.Email, prep[idx].limitHwid); err != nil {
 			skip(prep[idx].client.Email, err.Error())
 			continue
 		}

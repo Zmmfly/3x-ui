@@ -135,6 +135,7 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 	allSetting := &form.AllSetting
 	oldTwoFactor, twoFactorErr := a.settingService.GetTwoFactorEnable()
 	oldPanelOutbound, _ := a.settingService.GetPanelOutbound()
+	oldDefaultOutbound, _ := a.settingService.GetDefaultOutboundTag()
 	oldTgEnable, _ := a.settingService.GetTgbotEnabled()
 	oldTgToken, _ := a.settingService.GetTgBotToken()
 	oldTgChatId, _ := a.settingService.GetTgBotChatId()
@@ -167,6 +168,9 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 		if bumpErr := a.userService.BumpLoginEpoch(); bumpErr != nil {
 			err = bumpErr
 		}
+	}
+	if err == nil && form.DefaultOutboundTag != nil && *form.DefaultOutboundTag != oldDefaultOutbound {
+		a.xrayService.ReconcileNow()
 	}
 	if err == nil && form.PanelOutbound != oldPanelOutbound {
 		// The egress bridge lives in the generated config; reconcile the

@@ -132,6 +132,18 @@ pool changes. Supported link schemes: `vmess`, `vless`, `trojan`, `ss`,
 panel or an AmneziaVPN app key). The panel refreshes enabled
 subscriptions on a timer and reloads Xray when something changes.
 
+## Choose a client's exit
+
+Open **Clients**, edit a client and choose **Client outbound**. Select a manual
+outbound or a node from an enabled outbound subscription. New connections from
+that client use the selected exit on its attached inbounds.
+
+Under **Panel settings → General**, set **Outbound for unbound clients** to
+choose the exit that clients inherit. Clear a client's selection to return it
+to that default. Clearing the default returns unbound clients to the Xray
+routing template. An explicitly selected node that disappears refuses traffic
+until its tag is available again or you change the selection.
+
 ## Routing rules
 
 **Routing rules** decide which outbound (or balancer) each connection uses. Each

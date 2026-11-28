@@ -344,6 +344,21 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		}
 	}
 
+	// A membership change also changes which listener may route this identity.
+	if state := serializedTxOf(tx); state != nil && inbound.NodeID == nil && !state.clientEgressChanged {
+		for _, ids := range chunkInts(relinked, sqlInChunk) {
+			var bound []int
+			if err := tx.Model(&model.ClientRecord{}).Where("id IN ? AND outbound_tag <> ''", ids).
+				Limit(1).Pluck("id", &bound).Error; err != nil {
+				return err
+			}
+			if len(bound) > 0 {
+				state.clientEgressChanged = true
+				break
+			}
+		}
+	}
+
 	// A failed validation can roll back the row while the outer transaction commits.
 	liftTombstonesOnCommit(tx, toCreate)
 	return nil

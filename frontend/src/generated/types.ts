@@ -7,6 +7,7 @@ export type Protocol = string;
 
 export interface AllSetting {
   datepicker: string;
+  defaultOutboundTag?: string | null;
   discordAdminIds: string;
   discordBotBackup: boolean;
   discordBotEnable: boolean;
@@ -210,6 +211,7 @@ export interface AllSetting {
 
 export interface AllSettingView {
   datepicker: string;
+  defaultOutboundTag?: string | null;
   discordAdminIds: string;
   discordBotBackup: boolean;
   discordBotEnable: boolean;
@@ -486,6 +488,7 @@ export interface Client {
   id?: string;
   keepAlive?: number | string;
   limitIp: number;
+  outboundTag?: string | null;
   password?: string;
   preSharedKey?: string;
   privateKey?: string;
@@ -558,6 +561,7 @@ export interface ClientRecord {
   keepAlive: number | string;
   limitHwid: number;
   limitIp: number;
+  outboundTag?: string;
   password: string;
   preSharedKey: string;
   privateKey: string;

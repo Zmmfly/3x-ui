@@ -58,6 +58,9 @@ func (k payloadKeys) has(name string) bool {
 // fillAbsentClientFields leaves flow to update, which keeps it per inbound.
 func fillAbsentClientFields(rec *model.ClientRecord, updated *model.Client, limitHwid *int, keys payloadKeys) {
 	stored := rec.ToClient()
+	if keys.has("outboundTag") && updated.OutboundTag == nil {
+		updated.OutboundTag = new("")
+	}
 	if !keys.has("email") {
 		updated.Email = stored.Email
 	}

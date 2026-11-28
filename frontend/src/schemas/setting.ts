@@ -33,6 +33,7 @@ export const AllSettingFieldsSchema = z
     realityScanCandidates: z.string().optional(),
     ipLimitAllowlist: z.string().optional(),
     panelOutbound: z.string().optional(),
+    defaultOutboundTag: z.string().optional(),
     networkTrafficMode: NetworkTrafficModeSchema.optional(),
     networkTrafficInterface: z.string().max(255).optional(),
     pageSize: z.number().int().min(0).max(1000).optional(),

@@ -27,6 +27,7 @@ export const ClientRecordSchema = z
     id: z.number().optional(),
     email: z.string(),
     subId: z.string().optional(),
+    outboundTag: z.string().optional(),
     uuid: z.string().optional(),
     password: z.string().optional(),
     auth: z.string().optional(),
@@ -332,6 +333,7 @@ export const ClientFormSchema = z.object({
     .refine((v) => v !== '.' && v !== '..', 'pages.clients.emailReservedName')
     .refine((v) => !hasForbiddenClientChars(v), 'pages.clients.emailInvalidChars'),
   subId: z.string().refine((v) => !hasForbiddenClientChars(v), 'pages.clients.subIdInvalidChars'),
+  outboundTag: z.string(),
   uuid: z.string(),
   password: z.string(),
   auth: z.string(),

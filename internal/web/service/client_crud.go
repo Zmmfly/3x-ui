@@ -317,11 +317,21 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 		}
 		adds = append(adds, &model.Inbound{Id: ibId, Settings: string(settingsPayload)})
 	}
+	// Even a partial fan-out can commit this new account and its binding.
+	if existing.OutboundTag != "" || (client.OutboundTag != nil && *client.OutboundTag != "") {
+		defer (&XrayService{}).ReconcileNow()
+	}
 	needRestart, fanoutErr := s.fanoutInboundClientAdds(inboundSvc, adds)
 	if fanoutErr != nil {
 		// Never on a failed create: this retrims the devices of an email that
 		// already existed, and a create the panel reported as failed must not.
 		return needRestart, fanoutErr
+	}
+	if emailTaken && client.OutboundTag != nil && existing.OutboundTag != *client.OutboundTag {
+		if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", client.Email).
+			UpdateColumn("outbound_tag", *client.OutboundTag).Error; err != nil {
+			return needRestart, err
+		}
 	}
 	// nil means omitted and preserves the stored binding.
 	if client.ClientHostRuleIds != nil {
@@ -919,6 +929,10 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 	if err := markInboundNodesDirty(attachedIds); err != nil {
 		return false, err
 	}
+	bindingChanged := updated.OutboundTag != nil && *updated.OutboundTag != existing.OutboundTag
+	if bindingChanged || (updated.Email != existing.Email && existing.OutboundTag != "") {
+		defer (&XrayService{}).ReconcileNow()
+	}
 	needRestart, applyErr := fanoutInboundApplies(applies)
 	if applyErr != nil {
 		return needRestart, applyErr
@@ -1000,6 +1014,15 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 		return needRestart, err
 	}
 
+	// Inbound snapshots may come from older nodes. Only an explicit client edit
+	// changes an existing record's routing choice, including a request to clear it.
+	if bindingChanged {
+		if err := database.GetDB().Model(&model.ClientRecord{}).Where("id = ?", id).
+			UpdateColumn("outbound_tag", *updated.OutboundTag).Error; err != nil {
+			return needRestart, err
+		}
+	}
+
 	// Persist the group explicitly. SyncInbound deliberately preserves the
 	// stored group when the inbound settings carry none — so a node snapshot or a
 	// group-less settings rebuild can't wipe it (see SyncInbound + its tests).
@@ -1062,6 +1085,9 @@ func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic b
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
+	}
+	if existing.OutboundTag != "" {
+		defer (&XrayService{}).ReconcileNow()
 	}
 	tombstoneClientEmail(existing.Email)
 
@@ -1288,6 +1314,9 @@ func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []
 		}
 		adds = append(adds, &model.Inbound{Id: ibId, Settings: string(settingsPayload)})
 	}
+	if len(adds) > 0 && existing.OutboundTag != "" {
+		defer (&XrayService{}).ReconcileNow()
+	}
 	return s.fanoutInboundClientAdds(inboundSvc, adds)
 }
 
@@ -1425,6 +1454,9 @@ func (s *ClientService) Detach(inboundSvc *InboundService, id int, inboundIds []
 			}
 			return nr, delErr
 		}})
+	}
+	if len(applies) > 0 && existing.OutboundTag != "" {
+		defer (&XrayService{}).ReconcileNow()
 	}
 	return fanoutInboundApplies(applies)
 }

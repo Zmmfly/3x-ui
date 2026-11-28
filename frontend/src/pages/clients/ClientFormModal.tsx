@@ -36,6 +36,7 @@ import { useClientHwids } from '@/hooks/useClientHwids';
 import { useRawHostsQuery } from '@/api/queries/useRawHostsQuery';
 import { DateTimePicker, SelectAllClearButtons, selectTagRender } from '@/components/form';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
+import ClientOutboundSelect from '@/components/clients/ClientOutboundSelect';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import ClientUsageHistoryModal from '@/components/clients/ClientUsageHistoryModal';
 import { TLS_FLOW_CONTROL, TRAFFIC_RESETS } from '@/schemas/primitives';
@@ -126,6 +127,7 @@ type Values = ClientFormValues & {
 const EMPTY: Values = {
   email: '',
   subId: '',
+  outboundTag: '',
   uuid: '',
   password: '',
   auth: '',
@@ -329,6 +331,7 @@ export default function ClientFormModal({
         ...EMPTY,
         email: client.email || '',
         subId: client.subId || '',
+        outboundTag: client.outboundTag || '',
         uuid: client.uuid || '',
         password: client.password || '',
         auth: client.auth || '',
@@ -706,6 +709,7 @@ export default function ClientFormModal({
     const validated = schema.safeParse({
       email: values.email,
       subId: values.subId,
+      outboundTag: values.outboundTag,
       uuid: values.uuid,
       password: values.password,
       auth: values.auth,
@@ -767,6 +771,10 @@ export default function ClientFormModal({
       comment: values.comment,
       enable: !!values.enable,
     };
+    // A slim client record can omit the stored binding if hydration failed.
+    if (!isEdit || values.outboundTag !== (client?.outboundTag ?? '')) {
+      clientPayload.outboundTag = values.outboundTag;
+    }
     if (showWireguard) clientPayload.wgDeviceLimit = values.wgDeviceLimit;
     // Sent even when empty, so clearing the tag never rests on how the server
     // reads an omitted key.
@@ -1188,6 +1196,13 @@ export default function ClientFormModal({
                               }}
                             />
                           </Form.Item>
+                        </Col>
+                        <Col xs={24} md={12}>
+                          <FormField name="outboundTag" label={t('pages.clients.outboundTag')}>
+                            <ClientOutboundSelect
+                              placeholder={t('pages.clients.inheritOutbound')}
+                            />
+                          </FormField>
                         </Col>
                         {showReverseTag && (
                           <Col xs={24} md={12}>

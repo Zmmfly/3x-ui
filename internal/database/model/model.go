@@ -995,6 +995,9 @@ type ClientReverse struct {
 
 // Client represents a client configuration for Xray inbounds with traffic limits and settings.
 type Client struct {
+	// Empty selects the panel default. An omitted field preserves an existing binding.
+	OutboundTag *string `json:"outboundTag,omitempty" form:"outboundTag"`
+
 	ID               string            `json:"id,omitempty"`       // Unique client identifier
 	Security         string            `json:"security"`           // Security method (e.g., "auto", "aes-128-gcm")
 	Password         string            `json:"password,omitempty"` // Client password
@@ -1052,6 +1055,7 @@ type ClientRecord struct {
 	Flow              string            `json:"flow"`
 	Security          string            `json:"security"`
 	Reverse           string            `json:"reverse" gorm:"column:reverse"`
+	OutboundTag       string            `json:"outboundTag,omitempty" gorm:"column:outbound_tag;not null;default:'';index:idx_clients_bound_outbound,where:outbound_tag <> ''"`
 	ClientHostRuleIds []int             `json:"clientHostRuleIds,omitempty" gorm:"serializer:json;column:client_host_rule_ids" example:"[1,2]"`
 	WireguardDevices  []WireguardDevice `json:"wireguardDevices" gorm:"serializer:json;column:wg_devices"`
 	WgDeviceLimit     int               `json:"wgDeviceLimit" gorm:"column:wg_device_limit;default:0"`
@@ -1407,6 +1411,9 @@ func (c *Client) ToRecord() *ClientRecord {
 		Secret:           c.Secret,
 		AdTag:            c.AdTag,
 	}
+	if c.OutboundTag != nil {
+		rec.OutboundTag = *c.OutboundTag
+	}
 	if c.Reverse != nil {
 		if b, err := json.Marshal(c.Reverse); err == nil {
 			rec.Reverse = string(b)
@@ -1468,6 +1475,9 @@ func (r *ClientRecord) ToClient() *Client {
 		ForwardedPorts:   nonEmptyForwardedPorts(r.ForwardedPorts),
 		Secret:           r.Secret,
 		AdTag:            r.AdTag,
+	}
+	if r.OutboundTag != "" {
+		c.OutboundTag = new(r.OutboundTag)
 	}
 	if r.Reverse != "" {
 		var rev ClientReverse

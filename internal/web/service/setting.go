@@ -227,6 +227,7 @@ var defaultValueMap = map[string]string{
 	"restartXrayOnClientDisable":  "true",
 	"xrayOutboundTestUrl":         "https://www.google.com/generate_204",
 	"panelOutbound":               "",
+	"defaultOutboundTag":          "",
 	"devChannelEnable":            "false",
 
 	// LDAP defaults
@@ -336,6 +337,8 @@ func (s *SettingService) GetAllSetting() (*entity.AllSetting, error) {
 			fieldV.SetInt(n)
 		case string:
 			fieldV.SetString(value)
+		case *string:
+			fieldV.Set(reflect.ValueOf(new(value)))
 		case bool:
 			fieldV.SetBool(effectiveSettingValue(key, value) == "true")
 		default:
@@ -576,6 +579,10 @@ func (s *SettingService) GetTgBotProxy() (string, error) {
 
 func (s *SettingService) SetTgBotProxy(token string) error {
 	return s.setString("tgBotProxy", token)
+}
+
+func (s *SettingService) GetDefaultOutboundTag() (string, error) {
+	return s.getString("defaultOutboundTag")
 }
 
 // GetPanelOutbound returns the Xray outbound tag the panel's own outbound
@@ -1828,6 +1835,13 @@ func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears 
 				continue
 			}
 			fieldV := v.FieldByName(field.Name)
+			if fieldV.Kind() == reflect.Pointer {
+				// An older settings form omits the field. Preserve even a concurrent explicit choice.
+				if fieldV.IsNil() {
+					continue
+				}
+				fieldV = fieldV.Elem()
+			}
 			value := fmt.Sprint(fieldV.Interface())
 			if st, ok := byKey[key]; ok {
 				if st.Value == value {
