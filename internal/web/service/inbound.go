@@ -2497,7 +2497,11 @@ func (s *InboundService) buildInboundForNodePush(tx *gorm.DB, inbound *model.Inb
 // Strips disabled clients on top of the node payload. Safe only because the
 // target here is an in-memory Xray/mtg config, not another panel's database.
 func (s *InboundService) buildInboundForLocalRuntime(tx *gorm.DB, inbound *model.Inbound) (*model.Inbound, error) {
-	return s.stripDisabledClients(tx, inbound, true)
+	built, err := s.stripDisabledClients(tx, inbound, true)
+	if err == nil {
+		err = loadKernelXrayPeers(tx, []*model.Inbound{built})
+	}
+	return built, err
 }
 
 // The stored row as its handler holds it: its own enable flags only. A stats row

@@ -28,6 +28,7 @@ import (
 // SocksRelay describes the loopback SOCKS5 inbound decapsulated AmneziaWG
 // traffic gets relayed into.
 type SocksRelay struct {
+	liveAddr func() string
 	// Addr is the SOCKS5 inbound's own address, e.g. "127.0.0.1:11500".
 	Addr string
 	// Password is shared across every account. This traffic never leaves
@@ -38,6 +39,13 @@ type SocksRelay struct {
 	// caller generates or displays it, so it's never mistaken later for a
 	// real credential.
 	Password string
+}
+
+func (r SocksRelay) address() string {
+	if r.liveAddr != nil {
+		return r.liveAddr()
+	}
+	return r.Addr
 }
 
 // SocksInboundSettings builds the JSON `settings` block for a stock Xray
@@ -82,7 +90,11 @@ func (r SocksRelay) RelayTCP(conn *gonet.TCPConn, email string, dest netip.AddrP
 // It returns the raw *net.TCPConn with no deadline left: pipeBothWays needs its CloseWrite.
 func (r SocksRelay) dialUpstream(email string, dest netip.AddrPort) (net.Conn, error) {
 	bridge := net.Dialer{Timeout: socks5ConnectTimeout}
-	conn, err := bridge.DialContext(context.Background(), "tcp", r.Addr)
+	addr := r.address()
+	if addr == "" {
+		return nil, fmt.Errorf("kernel relay is waiting for its Xray listener")
+	}
+	conn, err := bridge.DialContext(context.Background(), "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +103,7 @@ func (r SocksRelay) dialUpstream(email string, dest netip.AddrPort) (net.Conn, e
 		return nil, err
 	}
 	auth := &proxy.Auth{User: email, Password: r.Password}
-	dialer, err := proxy.SOCKS5("tcp", r.Addr, auth, dialedConn{conn})
+	dialer, err := proxy.SOCKS5("tcp", addr, auth, dialedConn{conn})
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("build SOCKS5 dialer: %w", err)
@@ -456,7 +468,7 @@ func (u *UDPRelay) Handle(src, dst netip.AddrPort, email string, payload []byte)
 		if !u.slots.acquire(email) {
 			return
 		}
-		fresh, err := newSocks5UDPSession(u.relay.Addr, email, u.relay.Password)
+		fresh, err := newSocks5UDPSession(u.relay.address(), email, u.relay.Password)
 		if err != nil {
 			u.slots.release(email)
 			logger.Warningf("amneziawgnet: UDPRelay: SOCKS5 associate for %q: %v", email, err)

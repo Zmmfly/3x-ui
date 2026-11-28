@@ -2460,7 +2460,7 @@
           "routeThroughXray": "routeThroughXray 沒有核心模式實作，會讓通道沒有出口路徑"
         },
         "kernelMode": "核心模式",
-        "kernelModeHint": "以 AmneziaWG 核心模組取代內建的使用者空間堆疊來執行此入站。通常更快，尤其是在高延遲連線上，但 Xray 路由、嗅探、IPv6 與連接埠轉發不適用於其對等端。主機需安裝 AmneziaWG 核心模組與 amneziawg-tools。"
+        "kernelModeHint": "主機需安裝 AmneziaWG 核心模組及 amneziawg-tools。IPv6 流量和已指定出站或使用預設出站的用戶端透過 Xray 轉送。其餘 IPv4 流量使用核心 NAT。"
       },
       "tuic": {
         "congestionControl": "壅塞控制演算法",

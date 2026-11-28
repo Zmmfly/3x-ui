@@ -367,6 +367,15 @@ jobs:
             fi
           done
 
+      - name: Exercise encrypted kernel peer routing in a private Linux network namespace
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iproute2 nftables wireguard-tools
+          go test -c -o "$RUNNER_TEMP/kernel-egress.test" ./internal/amneziawgkern
+          sudo env XUI_KERNEL_EGRESS_E2E=1 XRAY_E2E_BINARY="$PWD/.cache/xray-e2e/xray" \
+            unshare --net sh -ec 'ip link set lo up; exec "$1" -test.run "^TestKernelPeerRelayEncryptedTCPUDP$" -test.v -test.timeout 60s' \
+            sh "$RUNNER_TEMP/kernel-egress.test"
+
   # Brief native-fuzz smoke on the security-/parser-critical decoders. Each runs the
   # generated corpus plus 30s of exploration; a crash here is a real input-handling bug.
   fuzz-smoke:

@@ -1,7 +1,9 @@
 package amneziawgnet
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"sync"
@@ -49,4 +51,11 @@ func SocksPassword() string {
 		socksPassword = base64.RawURLEncoding.EncodeToString(b[:])
 	})
 	return socksPassword
+}
+
+// KernelSocksPassword authenticates one kernel interface to its own listener.
+func KernelSocksPassword(id int) string {
+	mac := hmac.New(sha256.New, []byte(SocksPassword()))
+	fmt.Fprintf(mac, "3x-ui/kernel-awg/%d", id)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }

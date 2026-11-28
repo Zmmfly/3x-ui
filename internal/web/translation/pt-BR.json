@@ -2460,7 +2460,7 @@
           "routeThroughXray": "routeThroughXray não tem implementação no modo kernel; deixaria o túnel sem rota de saída"
         },
         "kernelMode": "Modo kernel",
-        "kernelModeHint": "Executa este inbound no módulo de kernel do AmneziaWG em vez da pilha embutida em espaço de usuário. Geralmente mais rápido, principalmente em links de alta latência, mas o roteamento do Xray, o sniffing, IPv6 e o encaminhamento de portas não se aplicam aos seus peers. Requer o módulo de kernel do AmneziaWG e o amneziawg-tools no host."
+        "kernelModeHint": "O host precisa do módulo de kernel AmneziaWG e do amneziawg-tools. O tráfego IPv6 e os clientes com uma saída atribuída ou padrão passam pelo Xray. O restante do tráfego IPv4 usa o NAT do kernel."
       },
       "tuic": {
         "congestionControl": "Controle de congestionamento",

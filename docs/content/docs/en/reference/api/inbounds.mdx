@@ -34,12 +34,11 @@ _openapi:
         clients.
       url: '#lightweight-picker-projection-of-the-authenticated-users-inbounds-returns-id-remark-tag-protocol-port-a-server-computed-tlsflowcapable-flag-true-for-vless-on-tcp-with-tls-or-reality-or-on-xhttp-with-vless-encryption--vlessenc-enabled-and-ssmethod-the-shadowsocks-cipher-empty-for-non-shadowsocks-inbounds--used-by-the-client-ui-to-generate-a-valid-shadowsocks-2022-psk-use-this-for-dropdowns-and-attach-pickers--it-skips-settings-streamsettings-and-clientstats-so-the-payload-stays-small-even-on-panels-with-thousands-of-clients'
     - depth: 2
-      title: Whether this host can run an AmneziaWG inbound on the kernel module.
-        Returns ready, host blocker codes (root/tools/module/nft), and the
-        command that fixes them. Saving an inbound also checks its features and
-        rejects IPv6, port forwarding, routeThroughXray, or a pinned listen
-        address that the kernel backend cannot honor.
-      url: '#whether-this-host-can-run-an-amneziawg-inbound-on-the-kernel-module-returns-ready-host-blocker-codes-roottoolsmodulenft-and-the-command-that-fixes-them-saving-an-inbound-also-checks-its-features-and-rejects-ipv6-port-forwarding-routethroughxray-or-a-pinned-listen-address-that-the-kernel-backend-cannot-honor'
+      title: Check whether this host can run a kernel AmneziaWG inbound. Returns
+        readiness, host blocker codes and the install command. Kernel peers can
+        use client or default exits, including IPv6. Client port forwarding and
+        a pinned listen address require the embedded backend.
+      url: '#check-whether-this-host-can-run-a-kernel-amneziawg-inbound-returns-readiness-host-blocker-codes-and-the-install-command-kernel-peers-can-use-client-or-default-exits-including-ipv6-client-port-forwarding-and-a-pinned-listen-address-require-the-embedded-backend'
     - depth: 2
       title: Return every protocol URL (vless://, vmess://, trojan://, ss://,
         socks5://, hysteria://, mtproto) across all inbounds and all of their
@@ -148,12 +147,11 @@ _openapi:
           clientStats so the payload stays small even on panels with thousands
           of clients.
         id: lightweight-picker-projection-of-the-authenticated-users-inbounds-returns-id-remark-tag-protocol-port-a-server-computed-tlsflowcapable-flag-true-for-vless-on-tcp-with-tls-or-reality-or-on-xhttp-with-vless-encryption--vlessenc-enabled-and-ssmethod-the-shadowsocks-cipher-empty-for-non-shadowsocks-inbounds--used-by-the-client-ui-to-generate-a-valid-shadowsocks-2022-psk-use-this-for-dropdowns-and-attach-pickers--it-skips-settings-streamsettings-and-clientstats-so-the-payload-stays-small-even-on-panels-with-thousands-of-clients
-      - content: Whether this host can run an AmneziaWG inbound on the kernel module.
-          Returns ready, host blocker codes (root/tools/module/nft), and the
-          command that fixes them. Saving an inbound also checks its features
-          and rejects IPv6, port forwarding, routeThroughXray, or a pinned
-          listen address that the kernel backend cannot honor.
-        id: whether-this-host-can-run-an-amneziawg-inbound-on-the-kernel-module-returns-ready-host-blocker-codes-roottoolsmodulenft-and-the-command-that-fixes-them-saving-an-inbound-also-checks-its-features-and-rejects-ipv6-port-forwarding-routethroughxray-or-a-pinned-listen-address-that-the-kernel-backend-cannot-honor
+      - content: Check whether this host can run a kernel AmneziaWG inbound. Returns
+          readiness, host blocker codes and the install command. Kernel peers
+          can use client or default exits, including IPv6. Client port
+          forwarding and a pinned listen address require the embedded backend.
+        id: check-whether-this-host-can-run-a-kernel-amneziawg-inbound-returns-readiness-host-blocker-codes-and-the-install-command-kernel-peers-can-use-client-or-default-exits-including-ipv6-client-port-forwarding-and-a-pinned-listen-address-require-the-embedded-backend
       - content: Return every protocol URL (vless://, vmess://, trojan://, ss://,
           socks5://, hysteria://, mtproto) across all inbounds and all of their
           clients. Links are rendered through the subscription engine, so the

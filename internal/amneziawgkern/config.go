@@ -48,6 +48,7 @@ func natTableName(id int) string {
 
 // spec is everything one inbound's kernel interface is built from.
 type spec struct {
+	tag  string
 	name string
 	// conf is the `awg setconf` input: keys, port, obfuscation and peers.
 	conf      string
@@ -56,6 +57,7 @@ type spec struct {
 	// structFP covers what syncconf cannot change on a live link.
 	structFP string
 	// nat is the nft transaction that replaces this inbound's NAT table.
+	relay   string
 	nat     string
 	forward forwardRules
 }
@@ -86,10 +88,12 @@ func buildSpec(d Desired) (spec, error) {
 	if err != nil {
 		return spec{}, err
 	}
-	s := spec{name: name, conf: conf, addresses: addresses, mtu: effectiveMTU(inst)}
+	s := spec{tag: inst.Tag, name: name, conf: conf, addresses: addresses, mtu: effectiveMTU(inst)}
 	s.structFP = structuralFingerprint(conf, addresses, s.mtu)
+	inst.RouteThroughXray = inst.RouteThroughXray || d.RouteThroughXray
+	s.relay = relayChain(inst, name)
 	s.nat = natTransaction(inst.Id, "")
-	if !d.RouteThroughXray {
+	if !inst.RouteThroughXray {
 		egress := d.EgressInterface
 		if egress == "" {
 			egress = DetectDefaultInterface()
@@ -246,9 +250,6 @@ func interfaceAddresses(inst amneziawg.Instance) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("amneziawgkern: parse interface address %q: %w", a, err)
 		}
-		if !p.Addr().Is4() {
-			return nil, fmt.Errorf("amneziawgkern: inbound %d: kernel mode is IPv4-only, got %q", inst.Id, a)
-		}
 		out = append(out, p.String())
 	}
 	if len(out) == 0 {
@@ -305,6 +306,9 @@ func natChain(addresses []string, egress string) string {
 	var b strings.Builder
 	b.WriteString("\tchain postrouting {\n\t\ttype nat hook postrouting priority 100; policy accept;\n")
 	for _, a := range addresses {
+		if !netip.MustParsePrefix(a).Addr().Is4() {
+			continue
+		}
 		fmt.Fprintf(&b, "\t\tip saddr %s oifname %q masquerade\n", netip.MustParsePrefix(a).Masked(), egress)
 	}
 	b.WriteString("\t}\n")

@@ -15,6 +15,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
@@ -463,16 +464,14 @@ func (s *XrayService) buildXrayConfig() (*xray.Config, error) {
 		return nil, err
 	}
 
-	// Every AmneziaWG inbound is embedded (internal/amneziawgnet: amneziawg-go
-	// over a gVisor netstack, no kernel module) and relays every peer's
-	// decapsulated traffic into its own loopback SOCKS5 inbound, always on —
-	// unlike mtproto's bridge above, there's no opt-in gate here: once
-	// traffic is decapsulated in gVisor, Xray's own freedom outbound is the
-	// only way it reaches the real internet at all, not an optional extra
-	// hop. Whether it goes anywhere beyond Xray's default routing is up to
-	// whatever rules the admin adds through the stock Routing page, exactly
-	// like routing any other protocol.
-	injectAmneziawgnetSocks(xrayConfig, inbounds)
+	// Embedded peers always relay to Xray. Kernel peers enter the same
+	// authenticated routing path when a client or default exit is selected.
+	if err := loadKernelXrayPeers(database.GetDB(), inbounds); err != nil {
+		return nil, err
+	}
+	if err := injectAmneziawgnetSocks(xrayConfig, inbounds); err != nil {
+		return nil, err
+	}
 	tuicInstances := configuredTuicInstances(inbounds)
 	if err := injectTuicRelay(xrayConfig, tuicInstances); err != nil {
 		return nil, err
@@ -821,7 +820,8 @@ const amneziawgEgressSniffingSettings = `{"enabled":true,"destOverride":["http",
 // is protocol-blind), and per-inbound traffic totals
 // (internal/web/service/inbound_traffic.go's addClientTraffic) match by
 // exact tag -- reusing it isn't a style choice.
-func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) {
+func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) error {
+	blocked := kernelClaimedPorts(cfg, inbounds)
 	existingTags := make(map[string]struct{}, len(cfg.InboundConfigs))
 	for i := range cfg.InboundConfigs {
 		existingTags[cfg.InboundConfigs[i].Tag] = struct{}{}
@@ -835,19 +835,21 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) {
 		if !ok {
 			continue
 		}
-		// Kernel-mode inbounds forward in the kernel and never dial Xray, so a
-		// relay inbound for them would listen forever with nothing behind it.
-		if inst.KernelMode {
+		// Only the kernel peers assigned to Xray use this local listener.
+		if inst.KernelMode && !inst.UsesKernelRelay() {
 			continue
 		}
 		if _, taken := existingTags[inbound.Tag]; taken {
+			if inst.KernelMode {
+				return fmt.Errorf("kernel AmneziaWG inbound tag %q is already in use", inbound.Tag)
+			}
 			logger.Warning("amneziawgnet socks: inbound tag [", inbound.Tag, "] already present in generated config, skipping its relay inbound")
 			continue
 		}
 
 		emails := make([]string, 0, len(inst.Peers))
 		for _, p := range inst.Peers {
-			if p.Email != "" {
+			if p.Email != "" && (!inst.KernelMode || inst.RouteThroughXray || p.RouteThroughXray || amneziawg.FirstIPv6(p.AllowedIPs) != "") {
 				emails = append(emails, p.Email)
 			}
 		}
@@ -855,22 +857,42 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) {
 			continue
 		}
 
-		settings, err := amneziawgnet.SocksInboundSettings(emails, amneziawgnet.SocksPassword())
+		port, pass := amneziawgnet.SOCKSPortForInbound(inbound.Id), amneziawgnet.SocksPassword()
+		if inst.KernelMode {
+			var err error
+			port, err = chooseKernelRelayPort(inst, blocked)
+			if err != nil {
+				return err
+			}
+			pass = amneziawgnet.KernelSocksPassword(inbound.Id)
+		}
+		blocked[port] = true
+		settings, err := amneziawgnet.SocksInboundSettings(emails, pass)
 		if err != nil {
 			logger.Warning("amneziawgnet socks: building settings for inbound [", inbound.Tag, "]: ", err)
 			continue
 		}
 
+		if inst.KernelMode {
+			// Kernel peer counters already charge these bytes. Preserve the
+			// authenticated username for routing without metering it twice.
+			var options map[string]any
+			_ = json.Unmarshal(settings, &options)
+			options["userLevel"] = kernelRelayUserLevel(cfg.Policy)
+			settings, _ = json.Marshal(options)
+		}
+
 		existingTags[inbound.Tag] = struct{}{}
 		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
 			Listen:   json_util.RawMessage(`"127.0.0.1"`),
-			Port:     amneziawgnet.SOCKSPortForInbound(inbound.Id),
+			Port:     port,
 			Protocol: "socks",
 			Settings: json_util.RawMessage(settings),
 			Sniffing: json_util.RawMessage(amneziawgEgressSniffingSettings),
 			Tag:      inbound.Tag,
 		})
 	}
+	return nil
 }
 
 // Keep sniffed domains available for routing without replacing the requested destination.
@@ -1093,7 +1115,7 @@ func injectAmneziawgV6Egress(cfg *xray.Config, inbounds []*model.Inbound) {
 			continue
 		}
 		inst, ok := amneziawg.InstanceFromInbound(inbound)
-		if !ok || !amneziawgnet.V6AliasesActive(inst) {
+		if !ok || inst.KernelMode || !amneziawgnet.V6AliasesActive(inst) {
 			continue
 		}
 		for _, p := range inst.Peers {

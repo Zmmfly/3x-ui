@@ -5444,7 +5444,6 @@ export const SCHEMAS: Record<string, unknown> = {
         "type": "boolean"
       },
       "externalInterface": {
-        "description": "ExternalInterface, IPv6Enabled, and IPv6ExternalInterface are live\nagain as of Phase 3.5 -- see the matching fields on Instance for what\nthey gate (internal/amneziawgnet's IPv6-address-alias mechanism).\nIPv6Subnet was never actually vestigial either: InstanceFromInbound\nalready consumes it (via serverAddressV6) to build the server's own\ntunnel address, same as always. Only RouteThroughXray, below, remains\ngenuinely vestigial as of the hard cutover to the embedded path\n(internal/amneziawgnet) -- read from existing stored settings for\nbackward compatibility, but not acted on by anything.",
         "type": "string"
       },
       "h1": {
@@ -5535,6 +5534,7 @@ export const SCHEMAS: Record<string, unknown> = {
         "type": "string"
       },
       "routeThroughXray": {
+        "description": "Send all kernel peers through Xray, including IPv4 peers without an explicit or default exit.",
         "type": "boolean"
       },
       "s1": {

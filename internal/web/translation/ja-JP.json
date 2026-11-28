@@ -2460,7 +2460,7 @@
           "routeThroughXray": "routeThroughXray にはカーネルモードの実装がなく、トンネルの出口がなくなります"
         },
         "kernelMode": "カーネルモード",
-        "kernelModeHint": "このインバウンドを内蔵のユーザースペーススタックではなく AmneziaWG カーネルモジュールで実行します。特に遅延の大きい回線では通常高速ですが、Xray のルーティング、スニッフィング、IPv6、ポート転送はそのピアに適用されません。ホストに AmneziaWG カーネルモジュールと amneziawg-tools が必要です。"
+        "kernelModeHint": "ホストに AmneziaWG カーネルモジュールと amneziawg-tools が必要です。IPv6 通信と、個別または既定のアウトバウンドを設定したクライアントの通信は Xray を経由します。その他の IPv4 通信はカーネル NAT を使用します。"
       },
       "tuic": {
         "congestionControl": "輻輳制御",

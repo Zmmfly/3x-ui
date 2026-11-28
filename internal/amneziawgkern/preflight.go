@@ -28,9 +28,7 @@ const (
 	BlockerToolsMissing  BlockerCode = "tools"
 	BlockerModuleMissing BlockerCode = "module"
 	BlockerNftMissing    BlockerCode = "nft"
-	BlockerIPv6          BlockerCode = "ipv6"
 	BlockerPortForward   BlockerCode = "portForwarding"
-	BlockerRouteXray     BlockerCode = "routeThroughXray"
 	BlockerListenAddress BlockerCode = "listenAddress"
 )
 
@@ -94,7 +92,7 @@ func probeHost() Readiness {
 	if !moduleAvailable() {
 		r.Blockers = append(r.Blockers, Blocker{Code: BlockerModuleMissing})
 	}
-	// NAT is the only egress kernel mode implements today, so nft is required unconditionally.
+	// Both native NAT and selective relay capture require nftables.
 	if _, err := exec.LookPath("nft"); err != nil {
 		r.Blockers = append(r.Blockers, Blocker{Code: BlockerNftMissing})
 	}
@@ -105,9 +103,9 @@ func probeHost() Readiness {
 
 // Preflight reports host and inbound blockers before kernel mode is enabled.
 // This protects API saves when the frontend readiness check is stale.
-func Preflight(inst amneziawg.Instance, routeThroughXray bool) error {
+func Preflight(inst amneziawg.Instance, _ bool) error {
 	blockers := append([]Blocker(nil), HostReadiness().Blockers...)
-	blockers = append(blockers, instanceFeatureBlockers(inst, routeThroughXray)...)
+	blockers = append(blockers, instanceFeatureBlockers(inst)...)
 	if len(blockers) == 0 {
 		return ValidatePeerSubnets(inst)
 	}
@@ -115,24 +113,18 @@ func Preflight(inst amneziawg.Instance, routeThroughXray bool) error {
 }
 
 // ValidateInstanceFeatures rejects kernel features this backend cannot serve.
-func ValidateInstanceFeatures(inst amneziawg.Instance, routeThroughXray bool) error {
-	blockers := instanceFeatureBlockers(inst, routeThroughXray)
+func ValidateInstanceFeatures(inst amneziawg.Instance, _ bool) error {
+	blockers := instanceFeatureBlockers(inst)
 	if len(blockers) == 0 {
 		return nil
 	}
 	return fmt.Errorf("kernel mode unavailable: %s", strings.Join(describe(blockers), "; "))
 }
 
-func instanceFeatureBlockers(inst amneziawg.Instance, routeThroughXray bool) []Blocker {
+func instanceFeatureBlockers(inst amneziawg.Instance) []Blocker {
 	var blockers []Blocker
-	if instanceWantsIPv6(inst) {
-		blockers = append(blockers, Blocker{Code: BlockerIPv6})
-	}
 	if instanceWantsPortForwarding(inst) {
 		blockers = append(blockers, Blocker{Code: BlockerPortForward})
-	}
-	if routeThroughXray {
-		blockers = append(blockers, Blocker{Code: BlockerRouteXray})
 	}
 	if listenNeedsPinnedBind(inst.Listen) {
 		blockers = append(blockers, Blocker{Code: BlockerListenAddress, Detail: inst.Listen})
@@ -154,12 +146,8 @@ func describe(blockers []Blocker) []string {
 			out = append(out, "the amneziawg kernel module is not installed (run "+installCommand()+")")
 		case BlockerNftMissing:
 			out = append(out, "nft not found in PATH (install nftables); it is needed for the tunnel's NAT rules")
-		case BlockerIPv6:
-			out = append(out, "per-peer IPv6 egress is not supported in kernel mode yet; disable IPv6 on this inbound first")
 		case BlockerPortForward:
 			out = append(out, "per-client port forwarding is not supported in kernel mode yet; clear the forwarded ports first")
-		case BlockerRouteXray:
-			out = append(out, "routeThroughXray has no kernel-mode implementation; it would leave the tunnel with no egress path -- turn it off first")
 		case BlockerListenAddress:
 			out = append(out, fmt.Sprintf("kernel mode cannot bind to the configured listen address %q; clear it or use a wildcard", b.Detail))
 		default:
@@ -180,25 +168,6 @@ func moduleAvailable() bool {
 	}
 	_, err := run("", "modprobe", "--dry-run", "--quiet", "amneziawg")
 	return err == nil
-}
-
-func instanceWantsIPv6(inst amneziawg.Instance) bool {
-	if inst.IPv6Enabled {
-		return true
-	}
-	for _, a := range inst.Address {
-		if strings.Contains(a, ":") {
-			return true
-		}
-	}
-	for _, p := range inst.Peers {
-		for _, a := range p.AllowedIPs {
-			if strings.Contains(a, ":") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func instanceWantsPortForwarding(inst amneziawg.Instance) bool {

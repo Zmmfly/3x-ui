@@ -64,23 +64,10 @@ func TestHostReadinessIsCached(t *testing.T) {
 func TestPreflightAddsInstanceBlockers(t *testing.T) {
 	resetReadinessCache()
 
-	v6 := testInstance()
-	v6.IPv6Enabled = true
-	err := Preflight(v6, false)
-	if err == nil || !strings.Contains(err.Error(), "IPv6") {
-		t.Errorf("Preflight must refuse IPv6 inbounds, got %v", err)
-	}
-
 	pf := testInstance()
 	pf.Peers[0].ForwardedPorts = "80, 443"
 	if err := Preflight(pf, false); err == nil || !strings.Contains(err.Error(), "port forwarding") {
 		t.Errorf("Preflight must refuse port forwarding, got %v", err)
-	}
-
-	v6addr := testInstance()
-	v6addr.Peers[0].AllowedIPs = append(v6addr.Peers[0].AllowedIPs, "fd00::2/128")
-	if err := Preflight(v6addr, false); err == nil || !strings.Contains(err.Error(), "IPv6") {
-		t.Errorf("Preflight must refuse peers with IPv6 AllowedIPs, got %v", err)
 	}
 
 	pinned := testInstance()
@@ -102,16 +89,11 @@ func TestPreflightDoesNotInventInstanceBlockers(t *testing.T) {
 	}
 }
 
-// TestPreflightRefusesRouteThroughXray: Render drops the whole NAT block for it
-// and nothing replaces it, so the tunnel would come up with no egress path.
-func TestPreflightRefusesRouteThroughXray(t *testing.T) {
-	resetReadinessCache()
-
-	err := Preflight(testInstance(), true)
-	if err == nil || !strings.Contains(err.Error(), "routeThroughXray") {
-		t.Errorf("Preflight must refuse routeThroughXray in kernel mode, got %v", err)
-	}
-	if err := Preflight(testInstance(), false); err != nil && strings.Contains(err.Error(), "routeThroughXray") {
-		t.Errorf("routeThroughXray must not be reported when it is off, got %v", err)
+func TestPeerRoutingSupportsBothFamilies(t *testing.T) {
+	inst := testInstance()
+	inst.IPv6Enabled = true
+	inst.Peers[0].AllowedIPs = append(inst.Peers[0].AllowedIPs, "fd00::2/128")
+	if err := ValidateInstanceFeatures(inst, true); err != nil {
+		t.Fatal(err)
 	}
 }

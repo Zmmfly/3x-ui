@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 )
 
@@ -26,12 +27,13 @@ type Desired struct {
 	// EgressInterface is the host NIC masquerade attaches to; blank means
 	// detect it (DetectDefaultInterface).
 	EgressInterface string
-	// RouteThroughXray reflects a persisted setting rejected by kernel preflight.
+	// RouteThroughXray sends all peers through the panel router.
 	RouteThroughXray bool
 }
 
 // managed is one live interface and the spec it was last brought to.
 type managed struct {
+	relay                  *amneziawgnet.KernelRelay
 	spec                   spec
 	trafficGeneration      uint64
 	trafficBaselinePending bool
@@ -89,6 +91,36 @@ func (m *Manager) Ensure(d Desired) error {
 }
 
 func (m *Manager) ensureLocked(d Desired) error {
+	d.Instance.RouteThroughXray = d.Instance.RouteThroughXray || d.RouteThroughXray
+	old := m.ifaces[d.Instance.Id]
+	var prev spec
+	if old != nil {
+		prev = old.spec
+	}
+	if err := m.ensureInterfaceLocked(d); err != nil {
+		return err
+	}
+	cur := m.ifaces[d.Instance.Id]
+	if cur.spec.relay == "" {
+		if cur.relay != nil {
+			cur.relay.Close()
+			cur.relay = nil
+		}
+		return nil
+	}
+	if cur.relay == nil {
+		r, err := amneziawgnet.StartKernelRelay(cur.spec.name, d.Instance)
+		if err != nil {
+			return err
+		}
+		cur.relay = r
+	} else if cur.spec.conf != prev.conf || cur.spec.relay != prev.relay || cur.spec.tag != prev.tag {
+		cur.relay.Update(d.Instance)
+	}
+	return nil
+}
+
+func (m *Manager) ensureInterfaceLocked(d Desired) error {
 	s, err := buildSpec(d)
 	if err != nil {
 		return err
@@ -107,6 +139,14 @@ func (m *Manager) ensureLocked(d Desired) error {
 		}
 		if err := m.verifyLiveInterface(s.name, owned); err != nil {
 			return err
+		}
+	}
+
+	// Install capture before admitting a new peer or bringing its link up.
+	// If the SOCKS endpoint or packet socket fails, these packets stay closed.
+	if (!isManaged && (found || s.relay != "")) || (isManaged && (cur.spec.relay != s.relay || !linkUp && s.relay != "")) {
+		if out, err := m.host.run(relayTransaction(s.name, s.relay), "nft", "-f", "-"); err != nil {
+			return fmt.Errorf("amneziawgkern: applying peer routing for %s: %w (%s)", s.name, err, out)
 		}
 	}
 
@@ -130,6 +170,11 @@ func (m *Manager) ensureLocked(d Desired) error {
 			return nil
 		}
 		logger.Warning("amneziawgkern: could not adopt ", s.name, ", rebuilding: ", err)
+	}
+
+	if isManaged && cur.relay != nil {
+		cur.relay.Close()
+		cur.relay = nil
 	}
 
 	// The old config stays on disk until its link is gone, so an interrupted
@@ -206,7 +251,11 @@ func (m *Manager) createLink(s spec) error {
 		{"awg", "setconf", s.name, ConfPathIn(m.confDir, s.name)},
 	}
 	for _, a := range s.addresses {
-		steps = append(steps, []string{"ip", "-4", "address", "add", a, "dev", s.name})
+		family := "-4"
+		if netip.MustParsePrefix(a).Addr().Is6() {
+			family = "-6"
+		}
+		steps = append(steps, []string{"ip", family, "address", "add", a, "dev", s.name})
 	}
 	steps = append(steps, []string{"ip", "link", "set", "dev", s.name, "mtu", fmt.Sprint(s.mtu), "up"})
 	for _, step := range steps {
@@ -482,6 +531,14 @@ func (m *Manager) teardown(id int) error {
 			return err
 		}
 	}
+	if cur := m.ifaces[id]; cur != nil && cur.relay != nil {
+		cur.relay.Close()
+		cur.relay = nil
+	}
+	if out, err := m.host.run(relayTransaction(name, ""), "nft", "-f", "-"); err != nil {
+		return fmt.Errorf("amneziawgkern: removing peer routing for %s: %w (%s)", name, err, out)
+	}
+
 	if out, err := m.host.run(natTransaction(id, ""), "nft", "-f", "-"); err != nil {
 		return fmt.Errorf("amneziawgkern: removing NAT for %s: %w (%s)", name, err, out)
 	}

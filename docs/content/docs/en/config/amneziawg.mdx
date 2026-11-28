@@ -126,12 +126,14 @@ page, like other Xray inbounds.
 The embedded backend remains the default. On a supported Linux host, an
 administrator can opt an individual inbound into the kernel backend with
 **Kernel mode**. The panel then creates an `xui-awg<id>` interface on the
-AmneziaWG kernel module, configures it with `awg setconf`, and masquerades
-peer traffic out of the host NIC with an nftables table of its own
-(`xui_awg<id>`). Peer traffic bypasses Xray. Nothing runs through a shell:
-every step is a direct `ip`, `awg` or `nft` command, and the interface's
-config lives in a panel-private directory (`/etc/x-ui/amneziawg` on a standard
-install), never next to your own `awg-quick` configs.
+AmneziaWG kernel module and configures it with `awg setconf`. IPv4 peers
+without a selected or default outbound use the host interface through the
+panel's nftables NAT table (`xui_awg<id>`). Peers with an assigned outbound or
+pool use it through Xray. The panel default applies to peers without their own
+selection. IPv6 traffic also passes through Xray. An authenticated loopback
+SOCKS listener identifies each peer by its client email. The kernel verifies
+the packet's source against that peer's AllowedIPs and supplies the traffic
+counters for client quotas.
 
 Kernel mode requires a Linux host running the panel as root, with the
 `amneziawg` module installed and `awg`, `ip` and `nft` available. The
@@ -149,9 +151,8 @@ the tunnel. A firewall that drops forwarded traffic in its own nftables table,
 such as firewalld, still needs a rule from you.
 
 Kernel mode is not supported in Docker. Embedded mode continues to work in
-containers. The kernel backend does not support Xray routing or sniffing,
-per-client IPv6, client port forwarding, or a pinned listen address; the panel
-rejects saves that request those features. On a multi-node setup the master
+containers. Client port forwarding and a pinned listen address require the
+embedded backend. On a multi-node setup the master
 checks that the target node supports kernel mode before pushing such an
 inbound, and the node checks its own host when it applies it.
 

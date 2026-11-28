@@ -30,11 +30,12 @@ func InstanceFromInbound(ib *model.Inbound) (Instance, bool) {
 			continue
 		}
 		peers = append(peers, Peer{
-			Email:          c.Email,
-			PublicKey:      c.PublicKey,
-			PresharedKey:   c.PreSharedKey,
-			AllowedIPs:     c.AllowedIPs,
-			ForwardedPorts: c.ForwardedPortsSpec(),
+			Email:            c.Email,
+			PublicKey:        c.PublicKey,
+			PresharedKey:     c.PreSharedKey,
+			AllowedIPs:       c.AllowedIPs,
+			RouteThroughXray: ib.KernelXrayPeers[c.Email],
+			ForwardedPorts:   c.ForwardedPortsSpec(),
 		})
 	}
 	if len(peers) == 0 {
@@ -49,6 +50,7 @@ func InstanceFromInbound(ib *model.Inbound) (Instance, bool) {
 	}
 
 	return Instance{
+		KernelRelayPort:       ib.KernelRelayPort,
 		Id:                    ib.Id,
 		Tag:                   ib.Tag,
 		InterfaceName:         interfaceNameForID(ib.Id),

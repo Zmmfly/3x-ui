@@ -2581,7 +2581,7 @@
           "routeThroughXray": "routeThroughXray has no kernel-mode implementation; it would leave the tunnel with no egress path"
         },
         "kernelMode": "Kernel mode",
-        "kernelModeHint": "Run this inbound on the AmneziaWG kernel module instead of the built-in userspace stack. Usually faster, especially over high-latency links, but Xray routing, sniffing, IPv6 and port forwarding do not apply to its peers. Requires the AmneziaWG kernel module and amneziawg-tools on the host."
+        "kernelModeHint": "The host needs the AmneziaWG kernel module and amneziawg-tools. IPv6 and peers with an assigned or default outbound use Xray. Other IPv4 traffic uses kernel NAT."
       },
       "tuic": {
         "congestionControl": "Congestion Control",

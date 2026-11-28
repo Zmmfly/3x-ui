@@ -52,6 +52,9 @@ type User struct {
 
 // Inbound represents an Xray inbound configuration with traffic statistics and settings.
 type Inbound struct {
+	// KernelXrayPeers is the effective local routing policy, hydrated for runtime only.
+	KernelRelayPort      func() int           `json:"-" gorm:"-"`
+	KernelXrayPeers      map[string]bool      `json:"-" gorm:"-"`
 	Id                   int                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement" example:"1"`                                                                                                     // Unique identifier
 	UserId               int                  `json:"-"`                                                                                                                                                            // Associated user ID
 	Up                   int64                `json:"up" form:"up"`                                                                                                                                                 // Upload traffic in bytes

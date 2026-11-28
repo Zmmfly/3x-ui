@@ -52,6 +52,8 @@ type Peer struct {
 	PublicKey    string
 	PresharedKey string
 	AllowedIPs   []string
+	// RouteThroughXray is resolved from the effective per-client/default outbound policy.
+	RouteThroughXray bool
 
 	// ForwardedPorts is a raw, user-supplied port list ("80, 443, 8000-8100")
 	// forwarded to this peer's tunnel address by internal/amneziawgnet's
@@ -63,10 +65,12 @@ type Peer struct {
 // single interface (e.g. awg1) with a set of peers, mirroring how one mtproto
 // inbound maps to one mtg process (internal/mtproto.Instance).
 type Instance struct {
-	Id            int
-	Tag           string
-	InterfaceName string
-	ListenPort    int
+	// KernelRelayPort reads the authenticated local listener from the running core.
+	KernelRelayPort func() int
+	Id              int
+	Tag             string
+	InterfaceName   string
+	ListenPort      int
 	// Listen is an optional host bind address (e.g. "203.0.113.10").
 	// Empty/wildcard keeps dual-stack StdNetBind; a real IP pins the UDP socket.
 	Listen     string
@@ -107,19 +111,29 @@ type Instance struct {
 	IPv6Enabled           bool
 	IPv6ExternalInterface string
 
-	// RouteThroughXray gated the kernel-module architecture's opt-in
-	// TPROXY-into-Xray bridge. The embedded path (internal/amneziawgnet)
-	// has no equivalent opt-in at all -- every peer's traffic already goes
-	// through Xray's own SOCKS5 inbound unconditionally, since there's no
-	// other way for decapsulated gVisor traffic to reach the real internet
-	// -- so this field is now vestigial: read from existing stored settings
-	// for backward compatibility, but not acted on by anything. Slated for
-	// removal alongside the frontend toggle in a follow-up.
+	// RouteThroughXray directs every kernel peer through the panel router.
+	// Embedded peers always use it.
 	RouteThroughXray bool
 
 	// KernelMode selects internal/amneziawgkern over internal/amneziawgnet as
 	// this inbound's datapath. See ServerSettings.KernelMode.
 	KernelMode bool
+}
+
+// UsesKernelRelay reports whether any decrypted kernel peer traffic needs Xray.
+func (i Instance) UsesKernelRelay() bool {
+	if !i.KernelMode {
+		return false
+	}
+	if i.RouteThroughXray {
+		return true
+	}
+	for _, p := range i.Peers {
+		if p.RouteThroughXray || FirstIPv6(p.AllowedIPs) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ServerSettings is the "server" block of an AmneziaWG inbound's Settings
@@ -139,21 +153,13 @@ type ServerSettings struct {
 	PrimaryDNS   string `json:"primaryDns"`
 	SecondaryDNS string `json:"secondaryDns"`
 
-	// ExternalInterface, IPv6Enabled, and IPv6ExternalInterface are live
-	// again as of Phase 3.5 -- see the matching fields on Instance for what
-	// they gate (internal/amneziawgnet's IPv6-address-alias mechanism).
-	// IPv6Subnet was never actually vestigial either: InstanceFromInbound
-	// already consumes it (via serverAddressV6) to build the server's own
-	// tunnel address, same as always. Only RouteThroughXray, below, remains
-	// genuinely vestigial as of the hard cutover to the embedded path
-	// (internal/amneziawgnet) -- read from existing stored settings for
-	// backward compatibility, but not acted on by anything.
 	ExternalInterface string `json:"externalInterface,omitempty"`
 
 	IPv6Enabled           bool   `json:"ipv6Enabled,omitempty"`
 	IPv6Subnet            string `json:"ipv6Subnet,omitempty"`
 	IPv6ExternalInterface string `json:"ipv6ExternalInterface,omitempty"`
 
+	// Send all kernel peers through Xray, including IPv4 peers without an explicit or default exit.
 	RouteThroughXray bool `json:"routeThroughXray,omitempty"`
 
 	// KernelMode runs this inbound on the AmneziaWG kernel module (internal/amneziawgkern)

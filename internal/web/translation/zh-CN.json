@@ -2460,7 +2460,7 @@
           "routeThroughXray": "routeThroughXray 没有内核模式实现，会使隧道没有出站路径"
         },
         "kernelMode": "内核模式",
-        "kernelModeHint": "使用 AmneziaWG 内核模块而非内置用户态协议栈运行此入站。通常更快，尤其在高延迟链路上，但 Xray 路由、嗅探、IPv6 和端口转发不适用于其对等端。需要主机上安装 AmneziaWG 内核模块和 amneziawg-tools。"
+        "kernelModeHint": "主机需安装 AmneziaWG 内核模块和 amneziawg-tools。IPv6 流量和已指定出站或使用默认出站的客户端通过 Xray 转发。其他 IPv4 流量使用内核 NAT。"
       },
       "tuic": {
         "congestionControl": "拥塞控制算法",

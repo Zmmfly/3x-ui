@@ -2460,7 +2460,7 @@
           "routeThroughXray": "routeThroughXray tidak punya implementasi mode kernel; terowongan akan tanpa jalur keluar"
         },
         "kernelMode": "Mode kernel",
-        "kernelModeHint": "Jalankan inbound ini pada modul kernel AmneziaWG alih-alih stack userspace bawaan. Biasanya lebih cepat, terutama pada tautan berlatensi tinggi, tetapi routing Xray, sniffing, IPv6, dan penerusan port tidak berlaku untuk peer-nya. Memerlukan modul kernel AmneziaWG dan amneziawg-tools di host."
+        "kernelModeHint": "Host memerlukan modul kernel AmneziaWG dan amneziawg-tools. Trafik IPv6 dan klien dengan outbound yang ditetapkan atau outbound default melewati Xray. Trafik IPv4 lainnya menggunakan NAT kernel."
       },
       "tuic": {
         "congestionControl": "Kontrol Kemacetan",

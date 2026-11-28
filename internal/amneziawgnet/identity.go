@@ -32,7 +32,11 @@ func NewPeerIndex(peers []amneziawg.Peer) *PeerIndex {
 		for _, a := range p.AllowedIPs {
 			prefix, err := netip.ParsePrefix(a)
 			if err != nil {
-				continue
+				addr, e := netip.ParseAddr(a)
+				if e != nil {
+					continue
+				}
+				prefix = netip.PrefixFrom(addr, addr.BitLen())
 			}
 			idx.entries = append(idx.entries, peerIndexEntry{prefix: prefix, peer: p})
 		}

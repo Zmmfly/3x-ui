@@ -5470,7 +5470,6 @@
             "type": "boolean"
           },
           "externalInterface": {
-            "description": "ExternalInterface, IPv6Enabled, and IPv6ExternalInterface are live\nagain as of Phase 3.5 -- see the matching fields on Instance for what\nthey gate (internal/amneziawgnet's IPv6-address-alias mechanism).\nIPv6Subnet was never actually vestigial either: InstanceFromInbound\nalready consumes it (via serverAddressV6) to build the server's own\ntunnel address, same as always. Only RouteThroughXray, below, remains\ngenuinely vestigial as of the hard cutover to the embedded path\n(internal/amneziawgnet) -- read from existing stored settings for\nbackward compatibility, but not acted on by anything.",
             "type": "string"
           },
           "h1": {
@@ -5561,6 +5560,7 @@
             "type": "string"
           },
           "routeThroughXray": {
+            "description": "Send all kernel peers through Xray, including IPv4 peers without an explicit or default exit.",
             "type": "boolean"
           },
           "s1": {
@@ -6736,7 +6736,7 @@
         "tags": [
           "Inbounds"
         ],
-        "summary": "Whether this host can run an AmneziaWG inbound on the kernel module. Returns ready, host blocker codes (root/tools/module/nft), and the command that fixes them. Saving an inbound also checks its features and rejects IPv6, port forwarding, routeThroughXray, or a pinned listen address that the kernel backend cannot honor.",
+        "summary": "Check whether this host can run a kernel AmneziaWG inbound. Returns readiness, host blocker codes and the install command. Kernel peers can use client or default exits, including IPv6. Client port forwarding and a pinned listen address require the embedded backend.",
         "operationId": "get_panel_api_inbounds_amneziawgKernelReadiness",
         "responses": {
           "200": {

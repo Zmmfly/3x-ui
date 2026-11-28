@@ -298,7 +298,7 @@ export const sections: readonly Section[] = [
         path: '/panel/api/inbounds/amneziawgKernelReadiness',
         responseSchema: 'Readiness',
         summary:
-          'Whether this host can run an AmneziaWG inbound on the kernel module. Returns ready, host blocker codes (root/tools/module/nft), and the command that fixes them. Saving an inbound also checks its features and rejects IPv6, port forwarding, routeThroughXray, or a pinned listen address that the kernel backend cannot honor.',
+          'Check whether this host can run a kernel AmneziaWG inbound. Returns readiness, host blocker codes and the install command. Kernel peers can use client or default exits, including IPv6. Client port forwarding and a pinned listen address require the embedded backend.',
       },
       {
         method: 'GET',
