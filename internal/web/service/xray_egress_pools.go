@@ -33,6 +33,10 @@ func poolMemberRulePrefix(id int) string {
 	return poolInternalPrefix + strconv.Itoa(id) + "-member-"
 }
 
+func poolTicketCount(members int) int {
+	return ((2*members + poolTicketBlock - 1) / poolTicketBlock) * poolTicketBlock
+}
+
 // PoolMemberWeights returns the actual round-robin ticket count for each member.
 // Availability gates eligibility. Stability and latency (including jitter) measure
 // quality; each additional MiB/s of recent traffic increases the load penalty.
@@ -65,7 +69,7 @@ func PoolMemberWeights(pool model.OutboundPool, health map[string]model.Outbound
 	if len(shares) == 0 {
 		return weights
 	}
-	budget := ((2*len(shares) + poolTicketBlock - 1) / poolTicketBlock) * poolTicketBlock
+	budget := poolTicketCount(len(shares))
 	extra := budget - len(shares)
 	left := extra
 	for i := range shares {
@@ -130,9 +134,8 @@ func readPoolConfig(raw []byte, dst any) error {
 	return d.Decode(dst)
 }
 
-// A loopback outbound inherits inbound.User and the next DispatchLink charges
-// the user again. Hand off once, with an internal SOCKS account, so the public
-// user's quota is charged exactly once even when the selected ticket loops back.
+// Each SOCKS handoff creates a fresh dispatch context. Internal accounts have
+// no user meters, and access records retain the route assigned to each hop.
 type poolHandoff struct {
 	port   int
 	secret []byte
@@ -142,6 +145,12 @@ func (b poolHandoff) password(user string) string {
 	mac := hmac.New(sha256.New, b.secret)
 	mac.Write([]byte("3x-ui/egress-pool/handoff/v1/" + user))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (b poolHandoff) outbound(tag, user, pass string) map[string]any {
+	return map[string]any{"tag": tag, "protocol": "socks", "settings": map[string]any{
+		"address": "127.0.0.1", "port": b.port, "user": user, "pass": pass,
+	}}
 }
 
 // Xray enables SO_REUSEPORT on TCP listeners. Hold the matching UDP port
@@ -350,6 +359,11 @@ func injectEgressPools(cfg *xray.Config, pools []model.OutboundPool, health map[
 	originalBalancerCount := len(balancers)
 	var poolRules []any
 	var accounts []map[string]string
+	addAccount := func(user string) string {
+		pass := bridge.password(user)
+		accounts = append(accounts, map[string]string{"user": user, "pass": pass})
+		return pass
+	}
 	for _, pool := range pools {
 		public := model.OutboundPoolTag(pool.Id)
 		if pool.Id <= 0 || used[public] {
@@ -360,6 +374,10 @@ func injectEgressPools(cfg *xray.Config, pools []model.OutboundPool, health map[
 			outbounds = append(outbounds, deny(public))
 			continue
 		}
+		// The SOCKS account list is static in Xray. Reserve all potential
+		// ticket credentials, so health changes only replace routes/outbounds
+		// and leave the listener and other pools' connections in place.
+		capacity := poolTicketCount(len(pool.Members))
 		// Do not route a stale member or one removed since its last check.
 		pool.Members = slices.DeleteFunc(slices.Clone(pool.Members), func(tag string) bool { return !outboundTags[tag] })
 		prefix := poolInternalPrefix + strconv.Itoa(pool.Id) + "-"
@@ -368,20 +386,21 @@ func injectEgressPools(cfg *xray.Config, pools []model.OutboundPool, health map[
 		if bridge.port <= 0 || len(bridge.secret) == 0 {
 			return errors.New("outbound pool handoff is not configured")
 		}
-		pass := bridge.password(user)
-		accounts = append(accounts, map[string]string{"user": user, "pass": pass})
-		outbounds = append(outbounds, map[string]any{"tag": public, "protocol": "socks", "settings": map[string]any{
-			"address": "127.0.0.1", "port": bridge.port, "user": user, "pass": pass,
-		}})
+		outbounds = append(outbounds, bridge.outbound(public, user, addAccount(user)))
 		slotsByTarget := make(map[string][]string)
 		var order, selectors []string
-		for slot, target := range targets {
+		for slot := range capacity {
 			block := fmt.Sprintf("%st%08x-", prefix, slot/poolTicketBlock)
+			key := block + strconv.Itoa(slot%poolTicketBlock)
+			pass := addAccount(key)
+			if slot >= len(targets) {
+				continue
+			}
+			target := targets[slot]
 			if slot%poolTicketBlock == 0 {
 				selectors = append(selectors, block)
 			}
-			key := block + strconv.Itoa(slot%poolTicketBlock)
-			outbounds = append(outbounds, map[string]any{"tag": key, "protocol": "loopback", "settings": map[string]any{"inboundTag": key}})
+			outbounds = append(outbounds, bridge.outbound(key, key, pass))
 			if len(slotsByTarget[target]) == 0 {
 				order = append(order, target)
 			}
@@ -394,7 +413,7 @@ func injectEgressPools(cfg *xray.Config, pools []model.OutboundPool, health map[
 		for i, target := range order {
 			poolRules = append(poolRules, map[string]any{
 				"type": "field", "ruleTag": poolMemberRulePrefix(pool.Id) + strconv.Itoa(i),
-				"inboundTag": slotsByTarget[target], "outboundTag": target,
+				"inboundTag": []string{poolBridgeTag}, "user": slotsByTarget[target], "outboundTag": target,
 			})
 		}
 	}

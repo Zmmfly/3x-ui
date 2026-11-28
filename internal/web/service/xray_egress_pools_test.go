@@ -21,6 +21,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -191,6 +192,37 @@ type poolPeer struct {
 	stop func()
 }
 
+func TestEgressPoolHealthDoesNotReplaceHandoffListener(t *testing.T) {
+	members := []string{"a", "b", "c", "d", "e"}
+	pool := model.OutboundPool{Id: 3, Members: members}
+	var outbounds []map[string]string
+	for _, member := range members {
+		outbounds = append(outbounds, map[string]string{"tag": member, "protocol": "freedom"})
+	}
+	bridge := poolHandoff{14040, []byte("stable")}
+	build := func(healthy int) *xray.Config {
+		health := make(map[string]model.OutboundHealth)
+		for _, member := range members[:healthy] {
+			health[member] = healthyPoolMember()
+		}
+		cfg := &xray.Config{OutboundConfigs: mustJSON(t, outbounds)}
+		if err := injectEgressPools(cfg, []model.OutboundPool{pool}, health, bridge); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	full := build(len(members))
+	for _, healthy := range []int{1, 0} {
+		partial := build(healthy)
+		if !reflect.DeepEqual(full.InboundConfigs, partial.InboundConfigs) {
+			t.Fatal("a health-only change replaced the authenticated pool listener")
+		}
+		if bytes.Equal(full.RouterConfig, partial.RouterConfig) {
+			t.Fatal("the router did not pick up the new pool membership")
+		}
+	}
+}
+
 func startPoolPeer(t *testing.T, marker byte) poolPeer {
 	t.Helper()
 	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -250,7 +282,7 @@ func poolRequest(network, addr string, timeout time.Duration) (byte, error) {
 }
 
 // Send through the real dispatcher and assert which local peer answered each
-// TCP connection and UDP flow, including after two live routing updates.
+// TCP connection and UDP flow as member weights and availability change.
 func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 	bin := os.Getenv("XRAY_E2E_BINARY")
 	if bin == "" {
@@ -280,6 +312,8 @@ func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir := t.TempDir()
+	accessLog := filepath.Join(dir, "access.log")
 	outbound := func(tag string, peer poolPeer) any {
 		return map[string]any{"tag": tag, "protocol": "freedom", "settings": map[string]any{"redirect": peer.addr}}
 	}
@@ -291,7 +325,7 @@ func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 			}
 		}
 		cfg := &xray.Config{
-			LogConfig:       mustJSON(t, map[string]string{"loglevel": "warning"}),
+			LogConfig:       mustJSON(t, map[string]string{"loglevel": "warning", "access": accessLog}),
 			API:             mustJSON(t, map[string]any{"tag": "api", "services": []string{"HandlerService", "RoutingService", "StatsService"}}),
 			OutboundConfigs: mustJSON(t, []any{outbound("default", base), outbound("a", a), outbound("b", b)}),
 			RouterConfig: mustJSON(t, map[string]any{"rules": []any{
@@ -301,14 +335,13 @@ func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 			}}),
 			InboundConfigs: []xray.InboundConfig{tun("pool-in", poolPort), tun("plain", plainPort), tun("api", apiPort)},
 		}
-		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{Tag: "meter", Listen: mustJSON(t, "127.0.0.1"), Protocol: "socks", Port: meterPort, Settings: []byte(`{"auth":"password","accounts":[{"user":"alice","pass":"one"},{"user":"bob","pass":"two"}]}`)})
+		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{Tag: "meter", Listen: mustJSON(t, "127.0.0.1"), Protocol: "socks", Port: meterPort, Settings: []byte(`{"auth":"password","udp":true,"ip":"127.0.0.1","accounts":[{"user":"alice","pass":"one"},{"user":"bob","pass":"two"}]}`)})
 		cfg.Policy = []byte(`{"levels":{"0":{"statsUserUplink":true,"statsUserDownlink":true}}}`)
 		if err := injectEgressPools(cfg, []model.OutboundPool{pool}, h, poolHandoff{handoffPort, []byte("test")}); err != nil {
 			t.Fatal(err)
 		}
 		return cfg
 	}
-	dir := t.TempDir()
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
@@ -347,15 +380,19 @@ func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 			}
 		}
 	}
-	// The two users send the same one-byte request; re-dispatching a pool
-	// must not charge the panel's user quota a second time.
+	// Each account sends one byte over TCP and one over native SOCKS UDP.
 	api := &xray.XrayAPI{}
 	if err := api.Init(apiPort); err != nil {
 		t.Fatal(err)
 	}
 	defer api.Close()
+	meterAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(meterPort))
+	baseDest, err := net.ResolveUDPAddr("udp4", base.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, user := range []proxy.Auth{{User: "alice", Password: "one"}, {User: "bob", Password: "two"}} {
-		d, err := proxy.SOCKS5("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(meterPort)), &user, proxy.Direct)
+		d, err := proxy.SOCKS5("tcp", meterAddr, &user, proxy.Direct)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,32 +409,80 @@ func TestEgressPoolWeightedTCPAndUDPRealCore(t *testing.T) {
 			t.Fatal(err)
 		}
 		conn.Close()
-		if (user.User == "alice" && response[0] != 'A' && response[0] != 'B') || (user.User == "bob" && response[0] != 'F') {
-			t.Fatalf("%s used wrong upstream %q", user.User, response[0])
+		relay := &tuic.SocksRelay{Addr: meterAddr, Password: user.Password}
+		assoc, err := relay.DialUDP(t.Context(), user.User)
+		if err != nil {
+			t.Fatal(err)
+		}
+		timer := time.AfterFunc(2*time.Second, func() { _ = assoc.Close() })
+		_, sendErr := assoc.Send(&tuic.Address{Type: tuic.AddrTypeIPv4, IP: baseDest.IP, Port: uint16(baseDest.Port)}, []byte{'?'})
+		_, packet, readErr := assoc.Receive(make([]byte, 64))
+		timer.Stop()
+		_ = assoc.Close()
+		if sendErr != nil || readErr != nil || len(packet) != 1 {
+			t.Fatalf("native UDP reply: %q, send=%v read=%v", packet, sendErr, readErr)
+		}
+		for _, m := range []byte{response[0], packet[0]} {
+			if (user.User == "alice" && m != 'A' && m != 'B') || (user.User == "bob" && m != 'F') {
+				t.Fatalf("%s used wrong upstream %q", user.User, m)
+			}
 		}
 		for _, flow := range []string{"uplink", "downlink"} {
 			got, err := (*api.StatsServiceClient).GetStats(context.Background(), &statscmd.GetStatsRequest{Name: "user>>>" + user.User + ">>>traffic>>>" + flow})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.GetStat().GetValue() != 1 {
-				t.Fatalf("%s user %s counted %d bytes for one byte", user.User, flow, got.GetStat().GetValue())
+			if got.GetStat().GetValue() != 2 {
+				t.Fatalf("%s user %s counted %d bytes for two bytes", user.User, flow, got.GetStat().GetValue())
 			}
 		}
 	}
-	anonymous, err := proxy.SOCKS5("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(handoffPort)), nil, proxy.Direct)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, err := anonymous.Dial("tcp", base.addr); err == nil {
-		c.Close()
-		t.Fatal("internal handoff accepted unauthenticated traffic")
+	poolAccount := poolInternalPrefix + "17-client"
+	ticketAccount := poolInternalPrefix + "17-t00000000-0"
+	bridge := poolHandoff{handoffPort, []byte("test")}
+	for _, badAuth := range []*proxy.Auth{nil, {User: ticketAccount, Password: bridge.password(poolAccount)}} {
+		d, err := proxy.SOCKS5("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(handoffPort)), badAuth, proxy.Direct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := d.Dial("tcp", base.addr); err == nil {
+			c.Close()
+			t.Fatal("internal handoff accepted missing or mismatched ticket credentials")
+		}
 	}
 	want := PoolMemberWeights(pool, h)
 	if want["a"] <= want["b"] {
 		t.Fatalf("ignored live load: %v", want)
 	}
 	verify(want)
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		raw, err := os.ReadFile(accessLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte(bridge.password(poolAccount))) || bytes.Contains(raw, []byte(bridge.password(ticketAccount))) {
+			t.Fatal("pool or ticket credentials appeared in the operator access log")
+		}
+		lines := string(raw)
+		if strings.Contains(lines, "[meter -> xui-pool-17]") &&
+			strings.Contains(lines, "["+poolBridgeTag+" -> "+ticketAccount+"]") &&
+			strings.Contains(lines, "["+poolBridgeTag+" -> a]") &&
+			strings.Contains(lines, "["+poolBridgeTag+" -> b]") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the access log lost one of the account, ticket or final member routes")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h["a"], h["b"] = h["b"], h["a"]
+	flipped := PoolMemberWeights(pool, h)
+	if flipped["a"] >= flipped["b"] {
+		t.Fatalf("weighted distribution did not invert: %v", flipped)
+	}
+	saveDuringTest(t, proc, makeConfig())
+	verify(flipped)
 	a.stop()
 	down := h["a"]
 	down.Healthy = false
