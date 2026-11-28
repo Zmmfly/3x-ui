@@ -33,10 +33,17 @@ func TestMigrateData_RetainsPoolIdentitiesPolicyAndHealthAcrossRoundtrip(t *test
 	retired := model.OutboundPool{Name: "retired", Members: []string{"old"}}
 	policy := model.OutboundPoolPolicy{Id: 1, ProbeInterval: 59, AutoRegion: true, SubscriptionIds: []int{12, 3}}
 	health := model.OutboundHealth{Tag: "node-alpha", CheckedAt: 2222, GeoUpdatedAt: 1111, Country: "US", IPv4: "192.0.2.51", Stability: 0.5}
-	for _, row := range []any{&active, &retired, &policy, &health} {
+	managed := model.NodeClientEgress{Channel: "4dda9ec4-f137-4e78-a744-7be5123fdc23", Routes: `[{"inbound":"telegram","user":"client","id":"2418d043-39bf-456a-8824-5c4eff45498d"}]`}
+	client := model.ClientRecord{Email: "client", OutboundTag: "xui-pool-1"}
+	inbound := model.Inbound{Tag: "telegram", Port: 8443, Protocol: model.MTProto}
+	for _, row := range []any{&active, &retired, &policy, &health, &managed, &client, &inbound} {
 		if err := src.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
+	}
+	const relayPort = 54093
+	if err := src.Exec("UPDATE inbounds SET mtproto_client_egress_port = ? WHERE id = ?", relayPort, inbound.Id).Error; err != nil {
+		t.Fatal(err)
 	}
 	if err := src.Delete(&retired).Error; err != nil {
 		t.Fatal(err)
@@ -78,5 +85,17 @@ func TestMigrateData_RetainsPoolIdentitiesPolicyAndHealthAcrossRoundtrip(t *test
 	var copyHealth model.OutboundHealth
 	if err := dst.Where("tag = ?", health.Tag).First(&copyHealth).Error; err != nil || copyHealth != health {
 		t.Fatalf("health after export: %+v (%v)", copyHealth, err)
+	}
+	var copyClient model.ClientRecord
+	if err := dst.First(&copyClient, client.Id).Error; err != nil || copyClient.OutboundTag != client.OutboundTag {
+		t.Fatalf("client exit after export: %q (%v)", copyClient.OutboundTag, err)
+	}
+	var copyManaged model.NodeClientEgress
+	if err := dst.Where("channel = ?", managed.Channel).First(&copyManaged).Error; err != nil || copyManaged != managed {
+		t.Fatalf("managed node policy changed after export (%v)", err)
+	}
+	var copyInbound model.Inbound
+	if err := dst.First(&copyInbound, inbound.Id).Error; err != nil || copyInbound.MtprotoClientEgressPort == nil || *copyInbound.MtprotoClientEgressPort != relayPort {
+		t.Fatalf("MTProto relay reservation changed after export (%v)", err)
 	}
 }
