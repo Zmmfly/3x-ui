@@ -68,11 +68,21 @@ func (r *Remote) authorizeRequest(req *http.Request) error {
 // SyncClientEgress does nothing for an unbound legacy deployment. A configured
 // assignment must reach a capable node before its ordinary inbound/client push.
 func (r *Remote) SyncClientEgress(ctx context.Context, p nodeegress.Policy, port int) error {
+	return r.SyncCurrentClientEgress(ctx, func() (nodeegress.Policy, int, error) { return p, port, nil })
+}
+
+// Serialize derivation with publication so a heartbeat already in flight
+// cannot publish an earlier native policy after the editing API acknowledges a new one.
+func (r *Remote) SyncCurrentClientEgress(ctx context.Context, resolve func() (nodeegress.Policy, int, error)) error {
 	state := &r.clientEgress
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.closed {
 		return errors.New("node connection was replaced")
+	}
+	p, port, err := resolve()
+	if err != nil {
+		return err
 	}
 	active := len(p.Routes) > 0
 	if !active && !state.active {

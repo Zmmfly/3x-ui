@@ -2,6 +2,7 @@ package amneziawgkern
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -59,11 +60,14 @@ type host interface {
 // Manager owns the running kernel interfaces keyed by inbound id, mirroring
 // internal/amneziawgnet.Manager's shape so callers can hold either behind the same call sites.
 type Manager struct {
-	mu         sync.Mutex
-	ifaces     map[int]*managed
-	generation uint64
-	host       host
-	confDir    string
+	// refreshRouting reads the committed panel policy after taking mu, so an older
+	// periodic/CRUD snapshot cannot remove a newly acknowledged capture rule.
+	refreshRouting func(id int) (Desired, bool, error)
+	mu             sync.Mutex
+	ifaces         map[int]*managed
+	generation     uint64
+	host           host
+	confDir        string
 }
 
 var (
@@ -83,6 +87,30 @@ func newManager(h host, confDir string) *Manager {
 	return &Manager{ifaces: map[int]*managed{}, host: h, confDir: confDir}
 }
 
+// SetRoutingResolver supplies the policy source shared by CRUD and scheduled reconciliation.
+func (m *Manager) SetRoutingResolver(load func(id int) (Desired, bool, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refreshRouting = load
+}
+
+// ReconcileRunningEgress refreshes existing capture rules without starting a
+// new kernel interface or waiting for the next periodic traffic sample.
+func (m *Manager) ReconcileRunningEgress() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.refreshRouting == nil {
+		return nil
+	}
+	var errs []error
+	for id := range m.ifaces {
+		if err := m.applyCurrentLocked(id); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Ensure brings the inbound's kernel interface to the state d describes.
 func (m *Manager) Ensure(d Desired) error {
 	m.mu.Lock()
@@ -91,6 +119,24 @@ func (m *Manager) Ensure(d Desired) error {
 }
 
 func (m *Manager) ensureLocked(d Desired) error {
+	if m.refreshRouting != nil {
+		return m.applyCurrentLocked(d.Instance.Id)
+	}
+	return m.applyLocked(d)
+}
+
+func (m *Manager) applyCurrentLocked(id int) error {
+	d, active, err := m.refreshRouting(id)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return m.teardown(id)
+	}
+	return m.applyLocked(d)
+}
+
+func (m *Manager) applyLocked(d Desired) error {
 	d.Instance.RouteThroughXray = d.Instance.RouteThroughXray || d.RouteThroughXray
 	old := m.ifaces[d.Instance.Id]
 	var prev spec
@@ -395,11 +441,13 @@ func (m *Manager) Reconcile(desired []Desired) {
 			continue
 		}
 		attempted[id] = struct{}{}
-		if err := m.teardown(id); err != nil {
+		if err := m.removeOmittedLocked(id); err != nil {
 			logger.Warning("amneziawgkern: stopping removed inbound ", id, ": ", err)
 			continue
 		}
-		logger.Info("amneziawgkern: stopped kernel interface for removed inbound ", id)
+		if m.ifaces[id] == nil {
+			logger.Info("amneziawgkern: stopped kernel interface for removed inbound ", id)
+		}
 	}
 	ownedIDs, err := ownedConfigIDs(m.confDir)
 	if err != nil {
@@ -412,17 +460,28 @@ func (m *Manager) Reconcile(desired []Desired) {
 		if _, ok := attempted[id]; ok {
 			continue
 		}
-		if err := m.teardown(id); err != nil {
+		if err := m.removeOmittedLocked(id); err != nil {
 			logger.Warning("amneziawgkern: stopping recovered inbound ", id, ": ", err)
 			continue
 		}
-		logger.Info("amneziawgkern: stopped recovered kernel interface for inbound ", id)
+		if m.ifaces[id] == nil {
+			logger.Info("amneziawgkern: stopped recovered kernel interface for inbound ", id)
+		}
 	}
 	for _, d := range desired {
 		if err := m.ensureLocked(d); err != nil {
 			logger.Warning("amneziawgkern: ensure inbound ", d.Instance.Id, ": ", err)
 		}
 	}
+}
+
+// A periodic list fetched before a concurrent add or re-enable may omit a
+// live interface. Consult the same committed source before its teardown.
+func (m *Manager) removeOmittedLocked(id int) error {
+	if m.refreshRouting != nil {
+		return m.applyCurrentLocked(id)
+	}
+	return m.teardown(id)
 }
 
 // Remove tears down one inbound's interface and forgets it.

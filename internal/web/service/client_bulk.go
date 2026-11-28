@@ -31,7 +31,7 @@ type BulkAttachResult struct {
 // reusing their identity (email/UUID/password/subId) and a shared traffic row. It adds
 // all clients to a target in a single AddInboundClient call, and reports clients already
 // present on a target as skipped.
-func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, inboundIds []int) (*BulkAttachResult, bool, error) {
+func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, inboundIds []int) (attachResult *BulkAttachResult, restartRequired bool, returnedErr error) {
 	inboundIds = uniqueInts(inboundIds)
 	result := &BulkAttachResult{}
 	if len(emails) == 0 || len(inboundIds) == 0 {
@@ -143,7 +143,7 @@ func (s *ClientService) BulkAttach(inboundSvc *InboundService, emails []string, 
 	}
 
 	if slices.ContainsFunc(records, func(rec *model.ClientRecord) bool { return rec.OutboundTag != "" }) {
-		defer (&XrayService{}).ReconcileNow()
+		defer reconcileClientEgressAfterWrite(&returnedErr, inboundIds)
 	}
 	attachResults, attachPanics := fanoutInboundResults(attachIds, addFanoutLimit(attachAnyTunnel), func(i int) inboundApplyOutcome {
 		nr, err := s.AddInboundClient(inboundSvc, &model.Inbound{Id: attachIds[i], Settings: attachPayloads[i]})
@@ -184,7 +184,7 @@ type BulkDetachResult struct {
 // at the inbound level; emails that aren't attached to any of the requested inbounds
 // are reported under skipped. ClientRecord rows are kept even when they become orphaned
 // (matches single-client detach semantics); callers should use bulkDelete for full removal.
-func (s *ClientService) BulkDetach(inboundSvc *InboundService, emails []string, inboundIds []int) (*BulkDetachResult, bool, error) {
+func (s *ClientService) BulkDetach(inboundSvc *InboundService, emails []string, inboundIds []int) (detachResult *BulkDetachResult, restartRequired bool, returnedErr error) {
 	result := &BulkDetachResult{}
 	if len(emails) == 0 || len(inboundIds) == 0 {
 		return result, false, nil
@@ -243,7 +243,7 @@ func (s *ClientService) BulkDetach(inboundSvc *InboundService, emails []string, 
 		egressChanged = egressChanged || rec.OutboundTag != ""
 	}
 	if egressChanged {
-		defer (&XrayService{}).ReconcileNow()
+		defer reconcileClientEgressAfterWrite(&returnedErr, inboundIds)
 	}
 
 	needRestart := false
@@ -901,7 +901,7 @@ type BulkDeleteReport struct {
 // read-modify-write per inbound. Per-row DB cleanups are also batched with
 // IN-clause queries at the end. Errors on a particular email are recorded
 // in the Skipped list and processing continues for the rest.
-func (s *ClientService) BulkDelete(inboundSvc *InboundService, emails []string, keepTraffic bool) (BulkDeleteResult, bool, error) {
+func (s *ClientService) BulkDelete(inboundSvc *InboundService, emails []string, keepTraffic bool) (deleteResult BulkDeleteResult, restartRequired bool, returnedErr error) {
 	result := BulkDeleteResult{}
 
 	cleanEmails := trimmedUniqueEmails(emails)
@@ -914,12 +914,6 @@ func (s *ClientService) BulkDelete(inboundSvc *InboundService, emails []string, 
 	recordsByEmail, err := clientRecordsByEmail(db, cleanEmails)
 	if err != nil {
 		return result, false, err
-	}
-	for _, rec := range recordsByEmail {
-		if rec.OutboundTag != "" {
-			defer (&XrayService{}).ReconcileNow()
-			break
-		}
 	}
 	tombstoneEmails := make([]string, 0, len(recordsByEmail))
 	for _, email := range cleanEmails {
@@ -964,6 +958,12 @@ func (s *ClientService) BulkDelete(inboundSvc *InboundService, emails []string, 
 
 	needRestart := false
 	delIds := sortedInboundIds(emailsByInbound)
+	for _, rec := range recordsByEmail {
+		if rec.OutboundTag != "" {
+			defer reconcileClientEgressAfterWrite(&returnedErr, delIds)
+			break
+		}
+	}
 	delResults, delPanics := fanoutInboundResults(delIds, inboundFanoutConcurrency, func(i int) bulkInboundDeleteResult {
 		return s.bulkDelInboundClients(inboundSvc, delIds[i], emailsByInbound[delIds[i]], recordsByEmail, keepTraffic)
 	})
@@ -1295,7 +1295,7 @@ func (s *ClientService) BulkCreate(inboundSvc *InboundService, payloads []Client
 
 // bulkCreate also returns the payload indexes that inserted a new client record;
 // a Created payload whose email already existed only reused that client.
-func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []ClientCreatePayload) (BulkCreateResult, []int, bool, error) {
+func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []ClientCreatePayload) (createResult BulkCreateResult, insertedIDs []int, restartRequired bool, returnedErr error) {
 	result := BulkCreateResult{}
 	if len(payloads) == 0 {
 		return result, nil, false, nil
@@ -1501,7 +1501,7 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 	for _, item := range prep {
 		existing := existingByEmail[strings.ToLower(item.client.Email)]
 		if existing.OutboundTag != "" || (item.client.OutboundTag != nil && *item.client.OutboundTag != "") {
-			defer (&XrayService{}).ReconcileNow()
+			defer reconcileClientEgressAfterWrite(&returnedErr, inboundOrder)
 			break
 		}
 	}

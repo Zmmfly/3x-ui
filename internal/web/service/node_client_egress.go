@@ -17,6 +17,7 @@ import (
 
 	"gorm.io/gorm/clause"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/nodeegress"
@@ -32,6 +33,10 @@ var relayState struct {
 }
 
 var policyWriteMu sync.Mutex
+
+// A zero digest marks a committed policy whose runtime update still needs a retry.
+// All access is serialized by policyWriteMu.
+var installedPolicies = make(map[string][32]byte)
 
 const masterRelayTag = "xui-master-client-egress"
 
@@ -81,6 +86,10 @@ func StopNodeClientEgress() {
 // Thus the following client/inbound RPC cannot start accepting new traffic via
 // a same-named local exit while its master's route is still pending.
 func SaveNodeClientEgress(policy nodeegress.Policy) error {
+	return saveNodeClientEgress(policy, applyNodeClientEgress)
+}
+
+func saveNodeClientEgress(policy nodeegress.Policy, apply func() error) error {
 	if !policy.Valid() {
 		return errors.New("invalid node client egress policy")
 	}
@@ -92,7 +101,8 @@ func SaveNodeClientEgress(policy nodeegress.Policy) error {
 	if err != nil {
 		return err
 	}
-	if len(policy.Routes) == 0 && saved.Channel == "" {
+	installed, seen := installedPolicies[policy.Channel]
+	if len(policy.Routes) == 0 && saved.Channel == "" && !seen {
 		return nil
 	}
 	raw, err := json.Marshal(policy.Routes)
@@ -100,8 +110,10 @@ func SaveNodeClientEgress(policy nodeegress.Policy) error {
 		return err
 	}
 	if len(policy.Routes) == 0 {
-		if err := db.Delete(&saved).Error; err != nil {
-			return err
+		if saved.Channel != "" {
+			if err := db.Delete(&saved).Error; err != nil {
+				return err
+			}
 		}
 		relayState.Lock()
 		if b := relayState.brokers[policy.Channel]; b != nil {
@@ -113,8 +125,24 @@ func SaveNodeClientEgress(policy nodeegress.Policy) error {
 		if err := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "channel"}}, DoUpdates: clause.AssignmentColumns([]string{"routes"})}).Create(&model.NodeClientEgress{Channel: policy.Channel, Routes: string(raw)}).Error; err != nil {
 			return err
 		}
-	} else if installedPolicy(policy.Channel, string(raw)) {
+	} else if installed == sha256.Sum256(raw) {
 		return nil
+	}
+	installedPolicies[policy.Channel] = [32]byte{}
+	if err := apply(); err != nil {
+		return err
+	}
+	if len(policy.Routes) == 0 {
+		delete(installedPolicies, policy.Channel)
+	} else {
+		installedPolicies[policy.Channel] = sha256.Sum256(raw)
+	}
+	return nil
+}
+
+func applyNodeClientEgress() error {
+	if err := amneziawgkern.GetManager().ReconcileRunningEgress(); err != nil {
+		return err
 	}
 	if err := (&InboundService{}).ReconcileRunningMtprotoEgress(); err != nil {
 		return err
@@ -128,32 +156,7 @@ func SaveNodeClientEgress(policy nodeegress.Policy) error {
 	} else {
 		x.SetToNeedReconcile()
 	}
-	setInstalledPolicy(policy.Channel, string(raw), len(policy.Routes) > 0)
 	return nil
-}
-
-var installedPolicies struct {
-	sync.Mutex
-	digests map[string][32]byte
-}
-
-func installedPolicy(ch, raw string) bool {
-	installedPolicies.Lock()
-	defer installedPolicies.Unlock()
-	return installedPolicies.digests[ch] == sha256.Sum256([]byte(raw))
-}
-
-func setInstalledPolicy(ch, raw string, active bool) {
-	installedPolicies.Lock()
-	defer installedPolicies.Unlock()
-	if !active {
-		delete(installedPolicies.digests, ch)
-		return
-	}
-	if installedPolicies.digests == nil {
-		installedPolicies.digests = make(map[string][32]byte)
-	}
-	installedPolicies.digests[ch] = sha256.Sum256([]byte(raw))
 }
 
 func ServeNodeClientEgress(w http.ResponseWriter, r *http.Request) {
@@ -238,26 +241,28 @@ func (s *SettingService) nodeAssignments(nodeID int) (string, []masterAssignment
 }
 
 func (s *SettingService) SyncNodeClientEgress(ctx context.Context, rt *runtime.Remote, node *model.Node) error {
-	channel, desired, err := s.nodeAssignments(node.Id)
-	if err != nil {
-		return err
-	}
-	p := nodeegress.Policy{Channel: channel}
-	port := 0
-	if len(desired) > 0 {
-		port, err = masterRelayPort()
+	return rt.SyncCurrentClientEgress(ctx, func() (nodeegress.Policy, int, error) {
+		channel, desired, err := s.nodeAssignments(node.Id)
 		if err != nil {
-			return err
+			return nodeegress.Policy{}, 0, err
 		}
-		for _, a := range desired {
-			a.Inbound = rt.SatelliteTag(a.Inbound)
-			p.Routes = append(p.Routes, a.Route)
+		p := nodeegress.Policy{Channel: channel}
+		port := 0
+		if len(desired) > 0 {
+			port, err = masterRelayPort()
+			if err != nil {
+				return nodeegress.Policy{}, 0, err
+			}
+			for _, a := range desired {
+				a.Inbound = rt.SatelliteTag(a.Inbound)
+				p.Routes = append(p.Routes, a.Route)
+			}
 		}
-	}
-	if err := syncMasterEgress(node.Id, desired); err != nil {
-		return err
-	}
-	return rt.SyncClientEgress(ctx, p, port)
+		if err := syncMasterEgress(node.Id, desired); err != nil {
+			return nodeegress.Policy{}, 0, err
+		}
+		return p, port, nil
+	})
 }
 
 func relayAlias(id string) string {

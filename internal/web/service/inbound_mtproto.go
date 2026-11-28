@@ -247,6 +247,10 @@ func freeMtprotoClientPort(tx *gorm.DB, legacyPorts map[int]bool) (int, error) {
 
 var mtprotoApplyMu sync.Mutex
 
+// Set under mtprotoApplyMu if a guarded worker was stopped after an apply
+// failure. The same edit must retry even when this was the only live worker.
+var mtprotoEgressRetry bool
+
 // ReconcileMtprotoInstances serializes the post-commit and scheduled apply
 // with their reads. An earlier snapshot cannot reinstall a direct worker
 // after a newer binding takes effect.
@@ -263,7 +267,10 @@ func (s *InboundService) reconcileMtprotoInstancesLocked() ([]mtproto.Instance, 
 		// A partial plan omits only listeners whose newly assigned bridge
 		// failed. A failed policy read provides no replacement for healthy
 		// workers; the scheduled retry will read the committed policy again.
-		mgr.Reconcile(desired)
+		err = errors.Join(err, mgr.Reconcile(desired))
+	}
+	if err == nil {
+		mtprotoEgressRetry = false
 	}
 	return desired, err
 }
@@ -273,10 +280,11 @@ func (s *InboundService) reconcileMtprotoInstancesLocked() ([]mtproto.Instance, 
 func (s *InboundService) ReconcileRunningMtprotoEgress() error {
 	mtprotoApplyMu.Lock()
 	defer mtprotoApplyMu.Unlock()
-	if !mtproto.GetManager().HasRunning() {
+	if !mtproto.GetManager().HasRunning() && !mtprotoEgressRetry {
 		return nil
 	}
 	_, err := s.reconcileMtprotoInstancesLocked()
+	mtprotoEgressRetry = err != nil
 	if err != nil {
 		logger.Warning("reconcile MTProto client egress:", err)
 	}
@@ -289,6 +297,7 @@ func (s *InboundService) applyMtprotoInstance(id int) error {
 	var rows []*model.Inbound
 	mgr := mtproto.GetManager()
 	if err := database.GetDB().Where("id = ? AND enable = ? AND node_id IS NULL AND protocol = ?", id, true, model.MTProto).Find(&rows).Error; err != nil {
+		mtprotoEgressRetry = true
 		mgr.Remove(id)
 		return err
 	}
@@ -298,6 +307,9 @@ func (s *InboundService) applyMtprotoInstance(id int) error {
 		if err == nil {
 			return nil
 		}
+	}
+	if err != nil {
+		mtprotoEgressRetry = true
 	}
 	mgr.Remove(id)
 	return err

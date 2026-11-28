@@ -169,8 +169,8 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 			err = bumpErr
 		}
 	}
-	if err == nil && form.DefaultOutboundTag != nil && *form.DefaultOutboundTag != oldDefaultOutbound {
-		a.xrayService.ReconcileNow()
+	if err == nil && form.DefaultOutboundTag != nil {
+		err = a.settingService.ReconcileDefaultClientEgress(*form.DefaultOutboundTag != oldDefaultOutbound)
 	}
 	if err == nil && form.PanelOutbound != oldPanelOutbound {
 		// The egress bridge lives in the generated config; reconcile the

@@ -27,16 +27,16 @@ import (
 // exit uses a third source IP so direct fallback is observable at the target.
 func TestManagedNodeClientEgress(t *testing.T) {
 	bin := panelBinary(t)
-	t.Run("template", func(t *testing.T) { exerciseManagedNodeClientEgress(t, bin, false) })
+	t.Run("template", func(t *testing.T) { exerciseManagedNodeClientEgress(t, bin, false, false) })
 	t.Run("clash", func(t *testing.T) {
 		if os.Getenv("XUI_MIHOMO_BIN") == "" {
 			t.Skip("set XUI_MIHOMO_BIN to the packaged Mihomo")
 		}
-		exerciseManagedNodeClientEgress(t, bin, true)
+		exerciseManagedNodeClientEgress(t, bin, true, false)
 	})
 }
 
-func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash bool) {
+func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash, kernelMode bool) {
 	core := os.Getenv("XRAY_E2E_BINARY")
 	if core == "" {
 		t.Skip("set XRAY_E2E_BINARY or run make node-e2e")
@@ -50,9 +50,13 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash bool) {
 	t.Cleanup(probe.Close)
 	memberPort := freePort(t)
 	memberID := newUUID("private-member")
+	targets := []string{"127.0.0.1/32"}
+	if kernelMode {
+		targets = append(targets, "10.57.0.1/32")
+	}
 	freedom := func(tag, source string) map[string]any {
 		return map[string]any{"protocol": "freedom", "tag": tag, "sendThrough": source, "settings": map[string]any{"finalRules": []any{
-			map[string]any{"action": "allow", "ip": []string{"127.0.0.1/32"}}, map[string]any{"action": "block"},
+			map[string]any{"action": "allow", "ip": targets}, map[string]any{"action": "block"},
 		}}}
 	}
 	upstream := map[string]any{
@@ -95,7 +99,11 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash bool) {
 	if !clash {
 		exits = append(exits, map[string]any{"tag": memberTag, "protocol": "vless", "settings": map[string]any{"address": "127.0.0.1", "port": memberPort, "id": memberID, "encryption": "none"}})
 	}
-	master := makePanel("master", "master-default", exits...)
+	defaultTag := "master-default"
+	if kernelMode {
+		defaultTag = ""
+	}
+	master := makePanel("master", defaultTag, exits...)
 	token := node.mintToken("managed", "node-sync")
 	node.start()
 	master.start()
@@ -112,6 +120,10 @@ func exerciseManagedNodeClientEgress(t *testing.T, bin string, clash bool) {
 	raw = master.call(http.MethodPost, "/panel/api/nodes/add", map[string]any{"name": "satellite", "scheme": "http", "address": "127.0.0.1", "port": node.port, "basePath": "/", "apiToken": token, "enable": true, "allowPrivateAddress": true})
 	if err := json.Unmarshal(raw, &nodeID); err != nil || nodeID.Id == 0 {
 		t.Fatal("node registration failed", err)
+	}
+	if kernelMode {
+		exerciseKernelPeerPolicy(t, master, node, nodeID.Id, pool.Tag)
+		return
 	}
 	port := freePort(t)
 	accounts := []map[string]any{{"email": "alice", "password": "alice-pass", "enable": true, "outboundTag": pool.Tag}, {"email": "bob", "password": "bob-pass", "enable": true}}

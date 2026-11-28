@@ -18,7 +18,10 @@ func (a *ClientController) finishWireguardDeviceWrite(c *gin.Context, err error)
 	}
 	// Not left to the 30 s reconcile tick: until then a disabled or deleted device
 	// kept its tunnel (measured 12-24 s on a running panel).
-	a.xrayService.ReconcileNow()
+	if err := a.xrayService.ReconcileNow(); err != nil {
+		jsonObj(c, nil, err)
+		return
+	}
 	notifyClientsChanged()
 	a.wireguardDevices(c)
 }

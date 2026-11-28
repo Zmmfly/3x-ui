@@ -151,3 +151,18 @@ func TestNodeClientEgressStreamUsesNodeCredentials(t *testing.T) {
 		})
 	}
 }
+
+func TestCurrentClientEgressSnapshotIsSerialized(t *testing.T) {
+	r := &Remote{}
+	resolved := errors.New("finished snapshot check")
+	err := r.SyncCurrentClientEgress(t.Context(), func() (nodeegress.Policy, int, error) {
+		if r.clientEgress.mu.TryLock() {
+			r.clientEgress.mu.Unlock()
+			t.Fatal("heartbeat read its snapshot outside the satellite publication lock")
+		}
+		return nodeegress.Policy{}, 0, resolved
+	})
+	if !errors.Is(err, resolved) {
+		t.Fatalf("snapshot error was not returned: %v", err)
+	}
+}

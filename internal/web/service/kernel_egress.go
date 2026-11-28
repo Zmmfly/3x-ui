@@ -13,7 +13,9 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -67,6 +69,29 @@ func loadKernelXrayPeers(tx *gorm.DB, inbounds []*model.Inbound) error {
 		byID[b.InboundID].KernelXrayPeers[b.Email] = true
 	}
 	return err
+}
+
+// Every kernel manager write, including a periodic plan read before a user
+// edit, refreshes its per-peer capture policy while holding the manager lock.
+func refreshKernelRouting(id int) (amneziawgkern.Desired, bool, error) {
+	var row model.Inbound
+	var desired amneziawgkern.Desired
+	db := database.GetDB()
+	if db == nil {
+		return desired, false, errors.New("kernel egress database unavailable")
+	}
+	if err := db.Where("id = ? AND protocol = ? AND enable = ? AND node_id IS NULL", id, model.AmneziaWG, true).Limit(1).Find(&row).Error; err != nil {
+		return desired, false, err
+	}
+	if row.Id == 0 || !amneziawgKernelMode(&row) {
+		return desired, false, nil
+	}
+	built, err := (&InboundService{}).buildInboundForLocalRuntime(db, &row)
+	if err != nil {
+		return desired, false, err
+	}
+	inst, ok := amneziawg.InstanceFromInbound(built)
+	return amneziawgkern.Desired{Instance: inst, EgressInterface: inst.ExternalInterface}, ok, nil
 }
 
 func kernelRelayUserLevel(policy []byte) uint32 {

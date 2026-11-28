@@ -1,12 +1,14 @@
 package service
 
 import (
+	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
 // LocalRuntimeDeps bridges the local runtime to the core this service owns.
 func (s *XrayService) LocalRuntimeDeps() runtime.LocalDeps {
+	amneziawgkern.GetManager().SetRoutingResolver(refreshKernelRouting)
 	return runtime.LocalDeps{
 		APIPort:              s.GetXrayAPIPort,
 		SetNeedRestart:       s.SetToNeedRestart,

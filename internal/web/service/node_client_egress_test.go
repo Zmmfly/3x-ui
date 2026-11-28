@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/nodeegress"
@@ -117,5 +119,32 @@ func TestNodeClientEgressMasterRelayDoesNotMeterSatelliteUsersAgain(t *testing.T
 		if !exists || value || !policy.Levels[0][stat] {
 			t.Fatalf("unexpected relay/ordinary %s: %v/%v", stat, value, policy.Levels[0][stat])
 		}
+	}
+}
+
+func TestRemovedNodeClientEgressRetriesCommittedGuard(t *testing.T) {
+	setupBulkDB(t)
+	channel := uuid.NewString()
+	policy := nodeegress.Policy{Channel: channel, Routes: []nodeegress.Route{{Inbound: "awg", User: "alice", ID: uuid.NewString()}}}
+	if err := saveNodeClientEgress(policy, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	policy.Routes = nil
+	failed := errors.New("failed to apply sidecar guard")
+	if err := saveNodeClientEgress(policy, func() error { return failed }); !errors.Is(err, failed) {
+		t.Fatalf("acknowledged failed removal: %v", err)
+	}
+	var count int64
+	if err := database.GetDB().Model(&model.NodeClientEgress{}).Where("channel = ?", channel).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("withdrawal not persisted before retry: %d, %v", count, err)
+	}
+	calls := 0
+	for range 2 {
+		if err := saveNodeClientEgress(policy, func() error { calls++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("retry and deduplication applied the removed policy %d times", calls)
 	}
 }

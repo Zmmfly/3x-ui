@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
@@ -2000,12 +2001,25 @@ func (s *XrayService) SetToNeedReconcile() { isNeedXrayReconcile.Store(true) }
 
 // ReconcileNow applies a change at once instead of at the 30 s tick. A core that is
 // down only stays flagged: starting it is the tick's job.
-func (s *XrayService) ReconcileNow() {
-	_ = s.inboundService.ReconcileRunningMtprotoEgress()
+func (s *XrayService) ReconcileNow() error {
+	kernelErr := amneziawgkern.GetManager().ReconcileRunningEgress()
+	mtprotoErr := s.inboundService.ReconcileRunningMtprotoEgress()
 	s.SetToNeedReconcile()
+	var xrayErr error
 	if s.IsXrayRunning() {
-		s.ApplyPendingRestart()
+		xrayErr = s.applyPendingRestart(true)
 	}
+	return errors.Join(kernelErr, mtprotoErr, xrayErr)
+}
+
+// A partially committed multi-inbound edit still needs its kernel rules
+// refreshed. Keep both errors so the API never acknowledges a missing guard.
+func reconcileClientEgressAfterWrite(result *error, inbounds []int) {
+	err := (&XrayService{}).ReconcileNow()
+	if err == nil && len(inbounds) > 0 {
+		err = (&SettingService{}).publishClientEgress(inbounds)
+	}
+	*result = errors.Join(*result, err)
 }
 
 // GetXrayAPIPort returns the port the local xray process is listening on
@@ -2027,21 +2041,27 @@ func (s *XrayService) IsNeedRestartAndSetFalse() bool {
 
 // ApplyPendingRestart re-arms the original flags when applying fails, so the next tick retries; a
 // reconcile retry never becomes a restart, which would disconnect unrelated clients.
-func (s *XrayService) ApplyPendingRestart() {
+func (s *XrayService) ApplyPendingRestart() { _ = s.applyPendingRestart(false) }
+
+// A synchronous caller must wait for RestartXray's lock even when a concurrent
+// tick already took the flags, otherwise the editing API can acknowledge stale routes.
+func (s *XrayService) applyPendingRestart(required bool) error {
 	reconcile := isNeedXrayReconcile.Swap(false)
 	restart := s.IsNeedRestartAndSetFalse()
-	if !restart && !reconcile {
-		return
+	if !restart && !reconcile && !required {
+		return nil
 	}
 	if err := s.RestartXray(false); err != nil {
 		logger.Error("reconcile xray failed:", err)
 		if restart {
 			s.SetToNeedRestart()
 		}
-		if reconcile {
+		if reconcile || required {
 			s.SetToNeedReconcile()
 		}
+		return err
 	}
+	return nil
 }
 
 // DidXrayCrash checks if Xray crashed by verifying it's not running and wasn't manually stopped.

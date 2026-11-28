@@ -245,7 +245,9 @@ func TestMtprotoEgressFailureStopsDirectWorker(t *testing.T) {
 	if err := db.Model(&model.ClientRecord{}).Where("email = ?", "alice").UpdateColumn("outbound_tag", "pool-default").Error; err != nil {
 		t.Fatal(err)
 	}
-	(&XrayService{}).ReconcileNow()
+	if err := (&XrayService{}).ReconcileNow(); err == nil {
+		t.Fatal("binding update acknowledged a failed MTProto guard")
+	}
 	if _, err := os.Stat(configPath(direct.Id)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("old direct MTProto configuration was retained after its assigned bridge failed: %v", err)
 	}
@@ -312,5 +314,61 @@ func TestMtprotoFilteredAccountEditRetainsAssignedRoute(t *testing.T) {
 	}
 	if got, err := inbounds.DesiredMtprotoInstances(); err != nil || len(got) != 0 {
 		t.Fatal("disabled shared identity is still served over MTProto")
+	}
+}
+
+func TestMtprotoBindingReportsWorkerApplyFailureAndRetriesSameValue(t *testing.T) {
+	setupConflictDB(t)
+	pidFile := installFakeMtg(t)
+	mgr := mtproto.GetManager()
+	t.Cleanup(mgr.StopAll)
+	clientSvc, inbounds := &ClientService{}, &InboundService{}
+	clients := []model.Client{
+		{Email: "alice", Secret: mtprotoTestSecretA, Enable: true},
+		{Email: "bob", Secret: mtprotoTestSecretB, Enable: true},
+	}
+	seedInboundConflict(t, "mixed", "127.0.0.1", 37224, model.MTProto, "", string(mustJSON(t, map[string]any{"clients": clients})))
+	ib := loadInboundByTag(t, "mixed")
+	if err := clientSvc.SyncInbound(nil, ib.Id, clients); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", "alice").UpdateColumn("outbound_tag", "direct").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inbounds.ReconcileMtprotoInstances(); err != nil {
+		t.Fatal(err)
+	}
+	waitForSpawns(t, pidFile, 1)
+	cfg := filepath.Join(filepath.Dir(pidFile), "mtproto", fmt.Sprintf("mtg-%d.toml", ib.Id))
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// This fails a write even when the test runner has root privileges.
+	if err := os.Mkdir(cfg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "occupied"), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edit := func() error {
+		_, err := clientSvc.UpdateByEmailJSON(inbounds, "bob", []byte(`{"outboundTag":"direct"}`))
+		return err
+	}
+	if err := edit(); err == nil || !strings.Contains(err.Error(), "directory") {
+		t.Fatalf("running MTProto config write failure did not reach the binding API: %v", err)
+	}
+	if mgr.HasRunning() {
+		t.Fatal("client bob could still use native TCP through the stale worker")
+	}
+	if err := os.RemoveAll(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit(); err != nil {
+		t.Fatalf("identical binding retry failed: %v", err)
+	}
+	waitForSpawns(t, pidFile, 2)
+	data, err := os.ReadFile(cfg)
+	if err != nil || strings.Contains(string(data), "[native-egress]") || !strings.Contains(string(data), "socks5+secret://") {
+		t.Fatalf("retried worker still had a native account: %v", err)
 	}
 }

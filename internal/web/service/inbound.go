@@ -2431,7 +2431,7 @@ func applyInboundUserOps(rt runtime.Runtime, running, next *model.Inbound) bool 
 		if !diff.Empty() {
 			// Peers and the config snapshot move together, and now: a peer removed on a
 			// node kept its tunnel until the node's next reconcile tick.
-			(&XrayService{}).ReconcileNow()
+			return (&XrayService{}).ReconcileNow() == nil
 		}
 		return true
 	}

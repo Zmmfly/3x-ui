@@ -202,7 +202,7 @@ func quotaDisabledEmails(tx *gorm.DB, within []string) ([]string, error) {
 
 // Create applies the client to every requested inbound: one failing inbound no
 // longer aborts the others, so the error can name several and needRestart holds.
-func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreatePayload) (bool, error) {
+func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreatePayload) (restartRequired bool, returnedErr error) {
 	if payload == nil {
 		return false, common.NewError("empty payload")
 	}
@@ -322,7 +322,7 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 	}
 	// Even a partial fan-out can commit this new account and its binding.
 	if existing.OutboundTag != "" || (client.OutboundTag != nil && *client.OutboundTag != "") {
-		defer (&XrayService{}).ReconcileNow()
+		defer reconcileClientEgressAfterWrite(&returnedErr, payload.InboundIds)
 	}
 	needRestart, fanoutErr := s.fanoutInboundClientAdds(inboundSvc, adds)
 	if fanoutErr != nil {
@@ -700,7 +700,7 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 
 // keepInboundFlows: the caller sent no flow, so every inbound keeps its own and an
 // unlinked record keeps its stored one.
-func (s *ClientService) update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, keepInboundFlows bool, inboundFilter []int) (bool, error) {
+func (s *ClientService) update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, keepInboundFlows bool, inboundFilter []int) (restartRequired bool, returnedErr error) {
 	if err := validateClientEgressSelection(updated.OutboundTag); err != nil {
 		return false, err
 	}
@@ -949,8 +949,8 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 		return false, err
 	}
 	bindingChanged := updated.OutboundTag != nil && *updated.OutboundTag != existing.OutboundTag
-	if bindingChanged || (updated.Email != existing.Email && existing.OutboundTag != "") {
-		defer (&XrayService{}).ReconcileNow()
+	if updated.OutboundTag != nil || (updated.Email != existing.Email && existing.OutboundTag != "") {
+		defer reconcileClientEgressAfterWrite(&returnedErr, attachedIds)
 	}
 	needRestart, applyErr := fanoutInboundApplies(applies)
 	if applyErr != nil {
@@ -1100,13 +1100,10 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 	return needRestart, nil
 }
 
-func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic bool) (bool, error) {
+func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic bool) (restartRequired bool, returnedErr error) {
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
-	}
-	if existing.OutboundTag != "" {
-		defer (&XrayService{}).ReconcileNow()
 	}
 	tombstoneClientEmail(existing.Email)
 
@@ -1114,6 +1111,9 @@ func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic b
 	if err != nil {
 		withdrawClientTombstones(existing.Email)
 		return false, err
+	}
+	if existing.OutboundTag != "" {
+		defer reconcileClientEgressAfterWrite(&returnedErr, inboundIds)
 	}
 
 	applies := make([]inboundApply, 0, len(inboundIds))
@@ -1268,7 +1268,7 @@ func addressesFitAmneziaWGInbound(addrs []string, ib *model.Inbound) bool {
 
 // Attach applies the client to every requested inbound: one failing inbound no
 // longer aborts the others, so the error can name several and needRestart holds.
-func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []int) (bool, error) {
+func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []int) (restartRequired bool, returnedErr error) {
 	inboundIds = uniqueInts(inboundIds)
 	existing, err := s.GetByID(id)
 	if err != nil {
@@ -1334,7 +1334,7 @@ func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []
 		adds = append(adds, &model.Inbound{Id: ibId, Settings: string(settingsPayload)})
 	}
 	if len(adds) > 0 && existing.OutboundTag != "" {
-		defer (&XrayService{}).ReconcileNow()
+		defer reconcileClientEgressAfterWrite(&returnedErr, inboundIds)
 	}
 	return s.fanoutInboundClientAdds(inboundSvc, adds)
 }
@@ -1440,7 +1440,7 @@ func (s *ClientService) UpdateByEmail(inboundSvc *InboundService, email string, 
 	return s.Update(inboundSvc, rec.Id, updated, limitHwid, inboundFilter...)
 }
 
-func (s *ClientService) Detach(inboundSvc *InboundService, id int, inboundIds []int) (bool, error) {
+func (s *ClientService) Detach(inboundSvc *InboundService, id int, inboundIds []int) (restartRequired bool, returnedErr error) {
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
@@ -1475,7 +1475,7 @@ func (s *ClientService) Detach(inboundSvc *InboundService, id int, inboundIds []
 		}})
 	}
 	if len(applies) > 0 && existing.OutboundTag != "" {
-		defer (&XrayService{}).ReconcileNow()
+		defer reconcileClientEgressAfterWrite(&returnedErr, inboundIds)
 	}
 	return fanoutInboundApplies(applies)
 }

@@ -3,6 +3,7 @@ package amneziawgkern
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -248,6 +249,51 @@ func forwardRulesFor(h *fakeHost, name string) []string {
 		}
 	}
 	return out
+}
+
+func TestRunningEgressRefreshRejectsObsoletePeerPolicy(t *testing.T) {
+	const id = 910781
+	name := ownedInterfaceName(id)
+	if _, err := net.InterfaceByName(name); err == nil {
+		t.Skip("test needs an unused interface name")
+	}
+	m, h, _ := newTestManager(t)
+	stale := managerDesired(id)
+	active, enrolled := true, false
+	m.SetRoutingResolver(func(int) (Desired, bool, error) {
+		current := managerDesired(id)
+		current.Instance.Peers[0].RouteThroughXray = enrolled
+		return current, active, nil
+	})
+	if err := m.Ensure(stale); err != nil {
+		t.Fatal(err)
+	}
+	table := "xui_relay_" + strings.ReplaceAll(name, "-", "_")
+	enrolled = true
+	h.failing["nft -f -"] = errInjected
+	if err := m.ReconcileRunningEgress(); !errors.Is(err, errInjected) {
+		t.Fatalf("nft apply failure must reach the API: %v", err)
+	}
+	delete(h.failing, "nft -f -")
+	for _, apply := range []func() error{m.ReconcileRunningEgress, func() error { return m.Ensure(stale) }} {
+		// The fake host has no real packet socket. Its capture guard must
+		// nevertheless take effect and survive the old cron snapshot.
+		if err := apply(); err == nil || !strings.Contains(h.nat[table], "10.8.1.2/32 drop") {
+			t.Fatalf("failed relay left a path around policy: %q, %v", h.nat[table], err)
+		}
+	}
+	m.Reconcile(nil)
+	if !h.linkExists(name) || !strings.Contains(h.nat[table], "10.8.1.2/32 drop") {
+		t.Fatal("obsolete periodic list removed an active guarded peer")
+	}
+	enrolled = false
+	if err := m.ReconcileRunningEgress(); err != nil || h.nat[table] != "" {
+		t.Fatalf("released peer did not regain native routing: %q, %v", h.nat[table], err)
+	}
+	active = false
+	if err := m.Ensure(stale); err != nil || h.linkExists(name) {
+		t.Fatalf("outdated plan revived a disabled interface: %v", err)
+	}
 }
 
 func TestEnsureLegacySubnetMismatchPreservesAvailabilityAndPeerRevocation(t *testing.T) {

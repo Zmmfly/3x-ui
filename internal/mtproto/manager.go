@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -336,6 +337,11 @@ func (m *Manager) ensureLocked(inst Instance) error {
 			return nil
 		case ensureReload:
 			if err := writeConfig(configPathForID(inst.Id), inst, cur.apiPort, cur.apiToken); err != nil {
+				// A newly guarded secret may still use native TCP in the old
+				// worker. Its config update must fail closed.
+				if inst.ClientEgress {
+					err = errors.Join(err, m.stopLocked(inst.Id))
+				}
 				return err
 			}
 			if applySecrets(cur.apiPort, cur.apiToken, inst) {
@@ -347,8 +353,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 			logger.Warningf("mtproto: live secret update unavailable for inbound %d, restarting", inst.Id)
 			fallthrough
 		case ensureRestart:
-			_ = cur.proc.Stop()
-			delete(m.procs, inst.Id)
+			if err := m.stopLocked(inst.Id); err != nil {
+				return err
+			}
 		}
 	}
 	apiPort, err := FreeLocalPort()
@@ -384,18 +391,32 @@ func (m *Manager) ensureLocked(inst Instance) error {
 func (m *Manager) Remove(id int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if cur, ok := m.procs[id]; ok {
-		_ = cur.proc.Stop()
-		delete(m.procs, id)
-		_ = os.Remove(configPathForID(id))
-		logger.Infof("mtproto: stopped mtg for inbound %d", id)
+	if err := m.stopLocked(id); err != nil {
+		logger.Warningf("mtproto: unable to stop inbound %d: %v", id, err)
 	}
+}
+
+// Keep a worker owned until it is actually stopped, so a failed stop can be retried.
+func (m *Manager) stopLocked(id int) error {
+	cur, ok := m.procs[id]
+	if !ok {
+		return nil
+	}
+	if cur.proc.IsRunning() {
+		if err := cur.proc.Stop(); err != nil && cur.proc.IsRunning() {
+			return err
+		}
+	}
+	delete(m.procs, id)
+	_ = os.Remove(configPathForID(id))
+	logger.Infof("mtproto: stopped mtg for inbound %d", id)
+	return nil
 }
 
 // Reconcile drives the running set toward the desired instances: it stops
 // processes that are no longer wanted and (re)starts the rest. Used at boot
 // and periodically to recover from crashes.
-func (m *Manager) Reconcile(desired []Instance) {
+func (m *Manager) Reconcile(desired []Instance) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sweepOrphansLocked()
@@ -403,18 +424,20 @@ func (m *Manager) Reconcile(desired []Instance) {
 	for _, inst := range desired {
 		want[inst.Id] = struct{}{}
 	}
-	for id, cur := range m.procs {
+	var errs []error
+	for id := range m.procs {
 		if _, ok := want[id]; !ok {
-			_ = cur.proc.Stop()
-			delete(m.procs, id)
-			_ = os.Remove(configPathForID(id))
+			if err := m.stopLocked(id); err != nil {
+				errs = append(errs, fmt.Errorf("stop MTProto inbound %d: %w", id, err))
+			}
 		}
 	}
 	for _, inst := range desired {
 		if err := m.ensureLocked(inst); err != nil {
-			logger.Warningf("mtproto: reconcile failed for inbound %d: %v", inst.Id, err)
+			errs = append(errs, fmt.Errorf("apply MTProto inbound %d: %w", inst.Id, err))
 		}
 	}
+	return errors.Join(errs...)
 }
 
 // StopAll stops every managed mtg process. Called on panel shutdown.
