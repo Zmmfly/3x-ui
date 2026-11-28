@@ -48,7 +48,7 @@ func TestPrepareVerifiesSourceArchiveAndLinuxPatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			work := t.TempDir()
-			if err := os.WriteFile(filepath.Join(work, "download.json"), metadata, 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(work, "download.json"), metadata, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			err := prepare(work, tc.sum, "linux", tc.patch)

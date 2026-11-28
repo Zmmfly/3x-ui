@@ -45,7 +45,7 @@ func prepare(work, wantSum, targetOS, patchPath string) error {
 	if got := fmt.Sprintf("%x", sha256.Sum256(patch)); got != wantPatch {
 		return fmt.Errorf("Xray Linux patch checksum %s differs from %s", got, wantPatch)
 	}
-	if err := os.WriteFile(filepath.Join(work, "chain.patch"), patch, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "chain.patch"), patch, 0o600); err != nil {
 		return err
 	}
 	overlay := struct{ Replace map[string]string }{map[string]string{
@@ -55,7 +55,7 @@ func prepare(work, wantSum, targetOS, patchPath string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(work, "overlay.json"), data, 0600)
+	return os.WriteFile(filepath.Join(work, "overlay.json"), data, 0o600)
 }
 
 func main() {
