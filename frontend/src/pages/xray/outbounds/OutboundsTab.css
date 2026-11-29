@@ -354,3 +354,31 @@
   width: 15rem;
   max-width: 100%;
 }
+
+.outbound-upstream-select {
+  width: 100%;
+  min-width: min(10rem, 100%);
+  max-width: 100%;
+}
+
+.outbound-upstream-option,
+.outbound-card-upstream {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.outbound-upstream-option {
+  justify-content: space-between;
+}
+
+.outbound-upstream-option > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outbound-upstream-option small,
+.outbound-card-upstream > span {
+  flex-shrink: 0;
+}

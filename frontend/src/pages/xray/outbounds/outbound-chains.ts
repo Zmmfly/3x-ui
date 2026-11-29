@@ -1,22 +1,11 @@
 import type { XraySettingsValue } from '@/hooks/useXraySetting';
-
-type ChainOutbound = {
-  tag?: unknown;
-  streamSettings?: {
-    sockopt?: { dialerProxy?: string; [key: string]: unknown };
-    [key: string]: unknown;
-  };
-};
-
-export function outboundRef(tag: string, refs: Record<string, string> = {}) {
-  return Object.hasOwn(refs, tag) ? refs[tag] : `out:${tag}`;
-}
-
-export function displayOutboundRef(ref: string, refs: Record<string, string> = {}) {
-  return ref.startsWith('out:')
-    ? ref.slice(4)
-    : (Object.keys(refs).find((tag) => refs[tag] === ref) ?? ref);
-}
+import {
+  displayOutboundRef,
+  nativeUpstream,
+  outboundRef,
+  withNativeUpstream,
+} from '@/lib/xray/outbound-upstream';
+export { outboundRef } from '@/lib/xray/outbound-upstream';
 
 export function setUpstream(template: XraySettingsValue, child: string, parent?: string) {
   if (parent) {
@@ -34,29 +23,25 @@ export function editableOutbound(
 ) {
   const ref = template?.xuiOutboundChains?.[outboundRef(String(source.tag), refs)];
   if (!ref) return source;
-  const copy = structuredClone(source) as ChainOutbound;
-  ((copy.streamSettings ??= {}).sockopt ??= {}).dialerProxy = displayOutboundRef(ref, refs);
-  return copy as Record<string, unknown>;
+  return withNativeUpstream(source, displayOutboundRef(ref, refs));
 }
 
-export function storeManualUpstream(
-  template: XraySettingsValue,
-  source: Record<string, unknown>,
+export function manualUpstream(
+  source: { tag?: string; streamSettings?: unknown },
+  template: XraySettingsValue | null,
   refs: Record<string, string> = {},
 ) {
-  const child = outboundRef(String(source.tag), refs);
-  const sockopt = (source as ChainOutbound).streamSettings?.sockopt;
-  const selected = sockopt?.dialerProxy;
-  if (!selected || !sockopt) {
-    setUpstream(template, child);
-    return source;
-  }
-  const previous = template.xuiOutboundChains?.[child];
-  const ref =
-    previous && displayOutboundRef(previous, refs) === selected
-      ? previous
-      : outboundRef(selected, refs);
-  setUpstream(template, child, ref);
-  // The editable native config also serves raw exports and unsaved HTTP probes.
-  return source;
+  const saved = template?.xuiOutboundChains?.[outboundRef(source.tag ?? '', refs)];
+  const legacy = nativeUpstream(source);
+  return saved ?? (legacy ? outboundRef(legacy, refs) : undefined);
+}
+
+export function setManualUpstream(
+  template: XraySettingsValue,
+  source: Record<string, unknown>,
+  parent?: string,
+  refs?: Record<string, string>,
+) {
+  setUpstream(template, outboundRef(String(source.tag), refs), parent);
+  return withNativeUpstream(source, parent ? displayOutboundRef(parent, refs) : undefined);
 }

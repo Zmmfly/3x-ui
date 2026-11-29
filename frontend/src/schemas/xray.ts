@@ -58,7 +58,9 @@ export const XrayConfigPayloadSchema = z
     // balancers / routing rules.
     subscriptionOutbounds: z.array(z.unknown()).optional(),
     subscriptionOutboundTags: z.array(z.string()).optional(),
-    outboundPools: z.array(z.object({ name: z.string(), tag: z.string() })).nullish(),
+    outboundPools: z
+      .array(z.object({ name: z.string(), tag: z.string(), region: z.string().nullish() }))
+      .nullish(),
     subscriptionOutboundRefs: z.record(z.string(), z.string()).optional(),
     geodataSources: z.array(z.object({ url: z.string(), file: z.string() })).optional(),
   })

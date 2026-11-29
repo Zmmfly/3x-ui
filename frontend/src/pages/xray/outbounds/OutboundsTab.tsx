@@ -60,13 +60,22 @@ import type {
 import './OutboundsTab.css';
 
 import type { OutboundRow } from './outbounds-tab-types';
-import { originalOutboundIndex } from './outbounds-tab-helpers';
+import { measuredDelay, nativeProxy, originalOutboundIndex } from './outbounds-tab-helpers';
 import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
 import OutboundPoolsModal from './OutboundPoolsModal';
-import OutboundUpstreamSelect, { upstreamChoices } from './OutboundUpstreamSelect';
-import { editableOutbound, outboundRef, setUpstream, storeManualUpstream } from './outbound-chains';
+import OutboundUpstreamSelect, {
+  upstreamChoices,
+  type CandidateInfo,
+} from './OutboundUpstreamSelect';
+import {
+  editableOutbound,
+  manualUpstream,
+  outboundRef,
+  setUpstream,
+  setManualUpstream,
+} from './outbound-chains';
 
 const defaultOutboundSubscriptionUserAgent = '3x-ui-outbound-sub/1.0';
 
@@ -98,7 +107,7 @@ interface OutboundsTabProps {
   subscriptionOutbounds?: unknown[];
   subscriptionOutboundTags?: string[];
   subscriptionOutboundRefs?: Record<string, string>;
-  outboundPools?: { name: string; tag: string }[];
+  outboundPools?: { name: string; tag: string; region?: string | null }[];
   isMobile: boolean;
   onResetTraffic: (tag: string) => void;
   onTest: (index: number, mode: string) => void;
@@ -132,7 +141,7 @@ export default function OutboundsTab({
   onShowPia,
   onRefreshXrayData,
 }: OutboundsTabProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const uid = useId();
   const [modal, modalContextHolder] = Modal.useModal();
   const [messageApi, messageContextHolder] = message.useMessage();
@@ -140,6 +149,7 @@ export default function OutboundsTab({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOutbound, setEditingOutbound] = useState<Record<string, unknown> | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editingUpstream, setEditingUpstream] = useState<string>();
   const [existingTags, setExistingTags] = useState<string[]>([]);
 
   // Subscription manager (CRUD + reorder + refresh + preview)
@@ -192,22 +202,47 @@ export default function OutboundsTab({
   const rowsRef = useRef<OutboundRow[]>([]);
   rowsRef.current = rows;
 
-  const upstreamTags = useMemo(() => {
-    const tags = new Set<string>();
-    (templateSettings?.outbounds || []).forEach((o) => {
-      if (isOutboundProtocol(o, 'blackhole')) return;
-      if (o?.tag) tags.add(o.tag);
-    });
-    for (const tag of subscriptionOutboundTags || []) {
-      if (tag) tags.add(tag);
+  const choices = useMemo(() => {
+    const info = new Map<string, CandidateInfo>();
+    const manualTests = new Map<string, OutboundTestState>();
+    for (const [index, state] of Object.entries(outboundTestStates)) {
+      const tag = state.result?.tag ?? outbounds[Number(index)]?.tag;
+      if (tag && state.result && (state.checkedAt ?? 0) >= (manualTests.get(tag)?.checkedAt ?? 0))
+        manualTests.set(tag, state);
     }
-    for (const pool of outboundPools ?? []) tags.add(pool.tag);
-    return [...tags];
-  }, [templateSettings?.outbounds, subscriptionOutboundTags, outboundPools]);
-  const choices = useMemo(
-    () => upstreamChoices(upstreamTags, subscriptionOutboundRefs, outboundPools),
-    [upstreamTags, subscriptionOutboundRefs, outboundPools],
-  );
+    for (const row of outbounds) {
+      if (!row.tag || isOutboundProtocol(row, 'blackhole')) continue;
+      info.set(row.tag, {
+        direct: isOutboundProtocol(row, 'freedom'),
+        delay: measuredDelay(manualTests.get(row.tag), poolState?.health[row.tag]),
+      });
+    }
+    for (const tag of subscriptionOutboundTags ?? []) info.set(tag, {});
+    for (const row of (subscriptionOutbounds ?? []) as OutboundRow[]) {
+      if (!row?.tag) continue;
+      const proxy = nativeProxy(row);
+      const name = row.settings?.displayName;
+      info.set(row.tag, {
+        name: typeof name === 'string' ? name : undefined,
+        direct: proxy?.type === 'direct' || isOutboundProtocol(row, 'freedom'),
+        automatic: ['url-test', 'fallback', 'load-balance', 'smart'].includes(String(proxy?.type)),
+        delay: measuredDelay(subscriptionTestStates[row.tag], poolState?.health[row.tag]),
+      });
+    }
+    const pools = outboundPools ?? poolState?.pools;
+    for (const pool of pools ?? []) info.set(pool.tag, {});
+    return upstreamChoices([...info.keys()], subscriptionOutboundRefs, pools, info, i18n.language);
+  }, [
+    outbounds,
+    subscriptionOutboundTags,
+    subscriptionOutbounds,
+    subscriptionOutboundRefs,
+    outboundPools,
+    poolState,
+    outboundTestStates,
+    subscriptionTestStates,
+    i18n.language,
+  ]);
 
   const mutate = useCallback(
     (mutator: (next: XraySettingsValue) => void) => {
@@ -223,6 +258,7 @@ export default function OutboundsTab({
 
   function openAdd() {
     setEditingOutbound(null);
+    setEditingUpstream(undefined);
     setEditingIndex(null);
     setExistingTags(
       (templateSettings?.outbounds || []).map((o) => o?.tag).filter((tg): tg is string => !!tg),
@@ -239,6 +275,7 @@ export default function OutboundsTab({
     const row = templateSettings?.outbounds?.[target];
     if (!row) return;
     setEditingOutbound(editableOutbound(row, templateSettings, subscriptionOutboundRefs));
+    setEditingUpstream(manualUpstream(row, templateSettings, subscriptionOutboundRefs));
     setEditingIndex(target);
     setExistingTags(
       (templateSettings?.outbounds || [])
@@ -248,19 +285,24 @@ export default function OutboundsTab({
     );
     setModalOpen(true);
   }
-  function onConfirm(outbound: Record<string, unknown>) {
+  function onConfirm(outbound: Record<string, unknown>, parent?: string) {
     mutate((tt) => {
       if (!Array.isArray(tt.outbounds)) tt.outbounds = [];
       const newTag = typeof outbound.tag === 'string' ? outbound.tag : '';
       if (editingIndex == null) {
         if (!newTag) return;
-        tt.outbounds.push(storeManualUpstream(tt, outbound, subscriptionOutboundRefs));
+        tt.outbounds.push(setManualUpstream(tt, outbound, parent, subscriptionOutboundRefs));
       } else {
         const oldTag = tt.outbounds[editingIndex]?.tag;
         if (oldTag && newTag && oldTag !== newTag) {
           propagateOutboundTagRename(tt, oldTag, newTag);
         }
-        tt.outbounds[editingIndex] = storeManualUpstream(tt, outbound, subscriptionOutboundRefs);
+        tt.outbounds[editingIndex] = setManualUpstream(
+          tt,
+          outbound,
+          parent,
+          subscriptionOutboundRefs,
+        );
       }
     });
     setModalOpen(false);
@@ -550,7 +592,35 @@ export default function OutboundsTab({
     }
   }
 
+  const renderManualUpstream = useCallback(
+    (row: OutboundRow) => {
+      if (!row.tag || isOutboundProtocol(row, 'blackhole')) return null;
+      return (
+        <OutboundUpstreamSelect
+          tag={row.tag}
+          current={manualUpstream(row, templateSettings, subscriptionOutboundRefs)}
+          choices={choices}
+          onChange={(parent) =>
+            mutate((tt) => {
+              const node = tt.outbounds?.[row.key];
+              if (tt.outbounds && node && node.tag === row.tag) {
+                tt.outbounds[row.key] = setManualUpstream(
+                  tt,
+                  node,
+                  parent,
+                  subscriptionOutboundRefs,
+                );
+              }
+            })
+          }
+        />
+      );
+    },
+    [templateSettings, subscriptionOutboundRefs, choices, mutate],
+  );
+
   const columns = useOutboundColumns({
+    renderUpstream: renderManualUpstream,
     testMode,
     rows,
     outboundsTraffic,
@@ -572,7 +642,12 @@ export default function OutboundsTab({
         <Row gutter={[12, 12]} align="middle" justify="space-between">
           <Col xs={24} sm={12}>
             <Space size="small" wrap>
-              <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openAdd}>
+              <Button
+                type="primary"
+                aria-label={t('pages.xray.Outbounds')}
+                icon={<PlusOutlined aria-hidden />}
+                onClick={openAdd}
+              >
                 {!isMobile && t('pages.xray.Outbounds')}
               </Button>
               <Button icon={<CloudOutlined aria-hidden />} onClick={openSubManager}>
@@ -664,6 +739,7 @@ export default function OutboundsTab({
 
         {isMobile ? (
           <OutboundCardList
+            renderUpstream={renderManualUpstream}
             rows={rows}
             testMode={testMode}
             outboundsTraffic={outboundsTraffic}
@@ -696,9 +772,9 @@ export default function OutboundsTab({
           open={modalOpen}
           outbound={editingOutbound}
           existingTags={existingTags}
-          dialerProxyTags={upstreamTags.filter(
-            (tag) => editingIndex == null || tag !== outbounds[editingIndex]?.tag,
-          )}
+          choices={choices}
+          initialUpstream={editingUpstream}
+          subscriptionRefs={subscriptionOutboundRefs}
           onClose={() => setModalOpen(false)}
           onConfirm={onConfirm}
         />

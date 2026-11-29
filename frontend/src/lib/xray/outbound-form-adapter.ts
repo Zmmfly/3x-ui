@@ -34,6 +34,13 @@ import type {
   WireguardOutboundFormSettings,
 } from '@/schemas/forms/outbound-form';
 
+import {
+  displayOutboundRef,
+  nativeUpstream,
+  outboundRef,
+  withNativeUpstream,
+} from './outbound-upstream';
+
 type Raw = Record<string, unknown>;
 
 function asObject(value: unknown): Raw {
@@ -592,7 +599,10 @@ function hydrateStreamForm(stream: Raw): OutboundStreamFormValues {
   return next as unknown as OutboundStreamFormValues;
 }
 
-export function rawOutboundToFormValues(raw: RawOutboundRow): OutboundFormValues {
+export function rawOutboundToFormValues(
+  raw: RawOutboundRow,
+  refs?: Record<string, string>,
+): OutboundFormValues {
   // The core lowercases a protocol id before it looks the handler up, so a
   // template pasted as "Freedom" must not fall through to the vless default.
   const protocol = asString(raw.protocol, 'vless').toLowerCase();
@@ -602,11 +612,12 @@ export function rawOutboundToFormValues(raw: RawOutboundRow): OutboundFormValues
   const targetStrategy = targetStrategyFromWire(raw.targetStrategy);
   const freedomStrategy = freedomDomainStrategyFromWire(raw);
   const mux = muxFromWire(raw.mux);
-  const hasStream =
-    raw.streamSettings &&
-    typeof raw.streamSettings === 'object' &&
-    Object.keys(raw.streamSettings as Raw).length > 0;
-  const streamSettings = hasStream ? hydrateStreamForm(raw.streamSettings as Raw) : undefined;
+  const parent = nativeUpstream(raw);
+  const stream = withNativeUpstream(raw).streamSettings;
+  const streamSettings =
+    stream && typeof stream === 'object' && Object.keys(stream).length
+      ? hydrateStreamForm(stream as Raw)
+      : undefined;
 
   let typed: OutboundFormSettings;
   switch (protocol) {
@@ -667,6 +678,7 @@ export function rawOutboundToFormValues(raw: RawOutboundRow): OutboundFormValues
   return {
     ...typed,
     tag,
+    ...(parent ? { upstreamRef: outboundRef(parent, refs) } : {}),
     sendThrough,
     // The freedom card owns the strategy for freedom, so the shared root field
     // stays empty and cannot disagree with what the card is showing.
@@ -941,7 +953,10 @@ function muxAllowed(values: OutboundFormValues): boolean {
 
 export type WireOutboundPayload = Raw;
 
-export function formValuesToWirePayload(values: OutboundFormValues): WireOutboundPayload {
+export function formValuesToWirePayload(
+  values: OutboundFormValues,
+  refs?: Record<string, string>,
+): WireOutboundPayload {
   let settings: Raw;
   switch (values.protocol) {
     case 'vmess':
@@ -1041,5 +1056,7 @@ export function formValuesToWirePayload(values: OutboundFormValues): WireOutboun
   if (values.mux?.enabled && muxAllowed(values)) {
     result.mux = values.mux;
   }
-  return result;
+  return values.upstreamRef
+    ? withNativeUpstream(result, displayOutboundRef(values.upstreamRef, refs))
+    : result;
 }

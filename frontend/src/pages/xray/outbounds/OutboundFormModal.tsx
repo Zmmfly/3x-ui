@@ -8,6 +8,8 @@ import { JsonEditor } from '@/components/form';
 import { Wireguard } from '@/utils';
 import { formValuesToWirePayload, rawOutboundToFormValues } from '@/lib/xray/outbound-form-adapter';
 import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
+import { displayOutboundRef, nativeUpstream } from '@/lib/xray/outbound-upstream';
+import OutboundUpstreamSelect, { upstreamChoices } from './OutboundUpstreamSelect';
 import XDriveForm from '@/lib/xray/forms/transport/XDriveForm';
 import { XHttpChunkSizeSchema, XMUX_FRESH_DEFAULTS } from '@/schemas/protocols/stream/xhttp';
 import { OutboundFormBaseSchema, type OutboundFormValues } from '@/schemas/forms/outbound-form';
@@ -71,16 +73,20 @@ interface OutboundFormModalProps {
   open: boolean;
   outbound: Record<string, unknown> | null;
   existingTags: string[];
-  dialerProxyTags?: string[];
+  choices?: ReturnType<typeof upstreamChoices>;
+  initialUpstream?: string;
+  subscriptionRefs?: Record<string, string>;
   onClose: () => void;
-  onConfirm: (outbound: Record<string, unknown>) => void;
+  onConfirm: (outbound: Record<string, unknown>, parent?: string) => void;
 }
 
 export default function OutboundFormModal({
   open,
   outbound: outboundProp,
   existingTags,
-  dialerProxyTags,
+  choices,
+  initialUpstream,
+  subscriptionRefs,
   onClose,
   onConfirm,
 }: OutboundFormModalProps) {
@@ -94,6 +100,10 @@ export default function OutboundFormModal({
   const [linkInput, setLinkInput] = useState('');
 
   const isEdit = outboundProp != null;
+  const parents = useMemo(
+    () => choices ?? upstreamChoices(existingTags, subscriptionRefs),
+    [choices, existingTags, subscriptionRefs],
+  );
   const title = isEdit
     ? `${t('edit')} ${t('pages.xray.Outbounds')}`
     : `+ ${t('pages.xray.Outbounds')}`;
@@ -140,9 +150,9 @@ export default function OutboundFormModal({
     }
     const currentTag = methods.getValues('tag');
     if (!parsed.tag && currentTag) parsed.tag = currentTag;
-    const next = rawOutboundToFormValues(parsed);
+    const next = rawOutboundToFormValues(parsed, subscriptionRefs);
     methods.reset(next);
-    setJsonText(JSON.stringify(formValuesToWirePayload(next), null, 2));
+    setJsonText(JSON.stringify(formValuesToWirePayload(next, subscriptionRefs), null, 2));
     setJsonDirty(false);
     setLinkInput('');
     messageApi.success('Link imported successfully');
@@ -152,11 +162,12 @@ export default function OutboundFormModal({
   useEffect(() => {
     if (!open) return;
     const initial = outboundProp ? rawOutboundToFormValues(outboundProp) : buildAddModeValues();
+    if (initialUpstream) initial.upstreamRef = initialUpstream;
     methods.reset(initial);
     setActiveKey('1');
-    setJsonText(JSON.stringify(formValuesToWirePayload(initial), null, 2));
+    setJsonText('');
     setJsonDirty(false);
-  }, [open, outboundProp, methods]);
+  }, [open, outboundProp, initialUpstream, methods]);
 
   useEffect(() => {
     if (!streamAllowed) return;
@@ -293,6 +304,14 @@ export default function OutboundFormModal({
    * any edits into form state. When entering JSON tab, snapshot current
    * form values so the user sees the live shape.
    */
+  function valuesFromJson(parsed: Record<string, unknown>) {
+    const values = rawOutboundToFormValues(parsed, subscriptionRefs);
+    const previous = methods.getValues('upstreamRef');
+    if (previous && nativeUpstream(parsed) === displayOutboundRef(previous, subscriptionRefs))
+      values.upstreamRef = previous;
+    return values;
+  }
+
   function applyJsonToForm(): boolean {
     if (!jsonDirty) return true;
     const raw = jsonText.trim();
@@ -304,7 +323,7 @@ export default function OutboundFormModal({
       messageApi.error(`JSON: ${(e as Error).message}`);
       return false;
     }
-    const next = rawOutboundToFormValues(parsed);
+    const next = valuesFromJson(parsed);
     methods.reset(next);
     setJsonDirty(false);
     return true;
@@ -320,7 +339,7 @@ export default function OutboundFormModal({
   function onTabChange(key: string) {
     if (key === '2') {
       const values = methods.getValues();
-      setJsonText(JSON.stringify(formValuesToWirePayload(values), null, 2));
+      setJsonText(JSON.stringify(formValuesToWirePayload(values, subscriptionRefs), null, 2));
       setJsonDirty(false);
       switchTab(key);
       return;
@@ -333,7 +352,7 @@ export default function OutboundFormModal({
 
   async function onOk() {
     let values: OutboundFormValues;
-    if (activeKey === '2') {
+    if (activeKey === '2' && jsonDirty) {
       const raw = jsonText.trim();
       if (!raw) return;
       let parsed: Record<string, unknown>;
@@ -343,7 +362,7 @@ export default function OutboundFormModal({
         messageApi.error(`JSON: ${(e as Error).message}`);
         return;
       }
-      values = rawOutboundToFormValues(parsed);
+      values = valuesFromJson(parsed);
       methods.reset(values);
       setJsonDirty(false);
     } else {
@@ -375,7 +394,9 @@ export default function OutboundFormModal({
       messageApi.error('Tag already used by another outbound');
       return;
     }
-    onConfirm(formValuesToWirePayload(values));
+    const payload = formValuesToWirePayload(values, subscriptionRefs);
+    if (values.upstreamRef) onConfirm(payload, values.upstreamRef);
+    else onConfirm(payload);
   }
 
   return (
@@ -452,6 +473,29 @@ export default function OutboundFormModal({
                             </Form.Item>
                           );
                         }}
+                      />
+
+                      <Controller
+                        control={methods.control}
+                        name="upstreamRef"
+                        render={({ field }) => (
+                          <Form.Item
+                            label={t('pages.inbounds.form.dialerProxy')}
+                            htmlFor={`${uid}-upstream`}
+                            tooltip={t('pages.xray.outboundForm.dialerProxyHint')}
+                          >
+                            <OutboundUpstreamSelect
+                              id={`${uid}-upstream`}
+                              tag={tag}
+                              previousTag={
+                                typeof outboundProp?.tag === 'string' ? outboundProp.tag : undefined
+                              }
+                              choices={parents}
+                              current={field.value}
+                              onChange={(value) => field.onChange(value || '')}
+                            />
+                          </Form.Item>
+                        )}
                       />
 
                       <FormField label={t('pages.xray.outbound.sendThrough')} name="sendThrough">
@@ -599,8 +643,7 @@ export default function OutboundFormModal({
                         !streamAllowed ||
                         protocol === 'wireguard') && (
                         <SockoptForm
-                          outboundTags={dialerProxyTags ?? existingTags}
-                          warnMissingDialerProxy
+                          showDialerProxy={false}
                           showDomainStrategy={protocol !== 'freedom'}
                         />
                       )}

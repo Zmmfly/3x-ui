@@ -238,6 +238,7 @@ export type OutboundStreamFormValues = z.infer<typeof OutboundStreamFormSchema>;
 // targetStrategy '' means AsIs (omitted from wire).
 export const OutboundFormBaseSchema = z.object({
   tag: z.string().default(''),
+  upstreamRef: z.string().optional(),
   sendThrough: z.string().default(''),
   targetStrategy: z.union([OutboundDomainStrategySchema, z.literal('')]).default(''),
   streamSettings: OutboundStreamFormSchema.optional(),

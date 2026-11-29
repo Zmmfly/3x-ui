@@ -19,6 +19,7 @@ import {
   effectiveTestMode,
   isTesting,
   isUntestable,
+  latestOutboundCheck,
   nativeProxy,
   outboundAddresses,
   showSecurity,
@@ -28,16 +29,6 @@ import {
 
 const pageSize = 20;
 const allSources = 0;
-
-function latestCheck(
-  test: OutboundTestState | undefined,
-  probe: PoolState['health'][string] | undefined,
-) {
-  if (!probe?.checkedAt) return test?.result;
-  if (test?.result && (test.checkedAt == null || test.checkedAt >= probe.checkedAt))
-    return test.result;
-  return probe;
-}
 
 interface SubscriptionOutboundsProps {
   subscriptionOutbounds: unknown[];
@@ -95,7 +86,7 @@ export default function SubscriptionOutbounds({
     if (!hideFailed) return sourceRows;
     return sourceRows.filter((item) => {
       const tag = item?.tag ?? '';
-      const check = latestCheck(subscriptionTestStates[tag], health?.[tag]);
+      const check = latestOutboundCheck(subscriptionTestStates[tag], health?.[tag]);
       return !check || ('success' in check ? check.success : check.healthy);
     });
   }, [sourceRows, hideFailed, subscriptionTestStates, health]);
@@ -185,7 +176,7 @@ export default function SubscriptionOutbounds({
     const key = record.tag || '';
     if (isTesting(subscriptionTestStates, key))
       return <LoadingOutlined aria-label={t('loading')} />;
-    const check = latestCheck(subscriptionTestStates[key], health?.[key]);
+    const check = latestOutboundCheck(subscriptionTestStates[key], health?.[key]);
     if (!check) return <span className="empty">—</span>;
     if ('success' in check) return <TestResultPopover result={check} />;
     return (

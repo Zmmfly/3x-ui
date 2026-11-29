@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, Tag, Tooltip } from 'antd';
 import {
@@ -38,6 +38,7 @@ import {
 } from './outbounds-tab-helpers';
 
 interface OutboundCardListProps {
+  renderUpstream: (row: OutboundRow) => ReactNode;
   rows: OutboundRow[];
   testMode: OutboundTestMode;
   outboundsTraffic: OutboundTrafficRow[];
@@ -50,6 +51,7 @@ interface OutboundCardListProps {
 }
 
 export default function OutboundCardList({
+  renderUpstream,
   rows,
   testMode,
   outboundsTraffic,
@@ -128,6 +130,18 @@ export default function OutboundCardList({
       </div>
     );
   };
+
+  function upstreamField(row: OutboundRow) {
+    const control = renderUpstream(row);
+    return (
+      control && (
+        <div className="outbound-card-upstream">
+          <span>{t('pages.inbounds.form.dialerProxy')}</span>
+          {control}
+        </div>
+      )
+    );
+  }
 
   if (rows.length === 0) {
     return (
@@ -216,6 +230,7 @@ export default function OutboundCardList({
               />
             </Dropdown>
           </div>
+          {upstreamField(record)}
           {outboundAddresses(record).length > 0 && (
             <div className="address-list">
               {outboundAddresses(record).map((addr) => (

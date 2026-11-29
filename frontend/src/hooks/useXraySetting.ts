@@ -325,8 +325,15 @@ export function useXraySetting(): UseXraySettingResult {
   // input gets an OutboundTestResult.
   const postOutboundTestBatch = useCallback(
     async (outbounds: unknown[], effMode: string): Promise<OutboundTestResult[]> => {
+      const tags = outbounds.map((node) => (node as { tag?: string } | null)?.tag);
+      const failure = (index: number, error: string): OutboundTestResult => ({
+        tag: tags[index],
+        success: false,
+        error,
+        mode: effMode,
+      });
       const failAll = (error: string): OutboundTestResult[] =>
-        outbounds.map(() => ({ success: false, error, mode: effMode }));
+        tags.map((_, index) => failure(index, error));
       try {
         const template = templateSettingsRef.current;
         const needsChain = outbounds.some((node) => {
@@ -348,9 +355,7 @@ export function useXraySetting(): UseXraySettingResult {
         const msg = parseMsg(raw, OutboundTestResultListSchema, 'xray/testOutbounds');
         if (!msg?.success || !Array.isArray(msg.obj)) return failAll(msg?.msg || 'Unknown error');
         const list = msg.obj;
-        return outbounds.map(
-          (_ob, i) => list[i] ?? { success: false, error: 'Missing result', mode: effMode },
-        );
+        return tags.map((tag, i) => (list[i] ? { tag, ...list[i] } : failure(i, 'Missing result')));
       } catch (e) {
         return failAll(String(e));
       }
@@ -367,7 +372,11 @@ export function useXraySetting(): UseXraySettingResult {
         [index]: { testing: true, result: null, mode: effMode },
       }));
       const [result] = await postOutboundTestBatch([outbound], effMode);
-      setOutboundTestStates((prev) => ({ ...prev, [index]: { testing: false, result } }));
+      const checkedAt = Date.now();
+      setOutboundTestStates((prev) => ({
+        ...prev,
+        [index]: { testing: false, result, checkedAt },
+      }));
       return result.success ? result : null;
     },
     [postOutboundTestBatch],
@@ -476,10 +485,11 @@ export function useXraySetting(): UseXraySettingResult {
               chunk.map((c) => c.outbound),
               probeMode,
             );
+            const checkedAt = Date.now();
             setOutboundTestStates((prev) => {
               const next = { ...prev };
               chunk.forEach((item, i) => {
-                next[item.index] = { testing: false, result: results[i] };
+                next[item.index] = { testing: false, result: results[i], checkedAt };
               });
               return next;
             });

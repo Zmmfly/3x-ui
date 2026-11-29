@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import type { PoolState } from '@/schemas/outboundPool';
 
 import { isOutboundProtocol, OutboundProtocols as Protocols } from '@/schemas/primitives';
 import { requiresHttpProbe } from '@/hooks/useXraySetting';
@@ -148,4 +149,31 @@ export function testResult<K extends string | number>(
   idx: K,
 ) {
   return states?.[idx]?.result || null;
+}
+
+export function latestOutboundCheck(
+  test: OutboundTestState | undefined,
+  probe: PoolState['health'][string] | undefined,
+) {
+  if (!probe?.checkedAt) return test?.result;
+  if (test?.result && (test.checkedAt == null || test.checkedAt >= probe.checkedAt))
+    return test.result;
+  return probe;
+}
+
+export function measuredDelay(
+  test: OutboundTestState | undefined,
+  probe: PoolState['health'][string] | undefined,
+) {
+  const check = latestOutboundCheck(test, probe);
+  if (!check) return undefined;
+  const delay =
+    'success' in check
+      ? check.success
+        ? check.delay
+        : undefined
+      : check.healthy
+        ? check.delayMs
+        : undefined;
+  return typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? delay : undefined;
 }

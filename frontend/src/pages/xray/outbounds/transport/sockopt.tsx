@@ -15,6 +15,7 @@ import { ADDRESS_PORT_STRATEGY_OPTIONS } from '../outbound-form-constants';
 
 interface SockoptFormProps {
   outboundTags?: string[];
+  showDialerProxy?: boolean;
   // Only valid where outboundTags is the set the dial actually resolves against.
   warnMissingDialerProxy?: boolean;
   showDomainStrategy?: boolean;
@@ -24,6 +25,7 @@ interface SockoptFormProps {
 // this field rather than letting two controls fight over one value.
 export default function SockoptForm({
   outboundTags,
+  showDialerProxy = true,
   warnMissingDialerProxy = false,
   showDomainStrategy = true,
 }: SockoptFormProps) {
@@ -61,25 +63,27 @@ export default function SockoptForm({
       </Form.Item>
       {hasSockopt && (
         <>
-          <FormField
-            label={t('pages.inbounds.form.dialerProxy')}
-            name={['streamSettings', 'sockopt', 'dialerProxy']}
-            tooltip={t('pages.xray.outboundForm.dialerProxyHint')}
-            extra={
-              dialerProxyMissing && (
-                <Typography.Text type="warning">
-                  {t('pages.xray.outboundForm.dialerProxyMissing')}
-                </Typography.Text>
-              )
-            }
-          >
-            <Select
-              allowClear
-              showSearch
-              placeholder={t('pages.xray.outboundForm.dialerProxyPlaceholder')}
-              options={dialerProxyOptions}
-            />
-          </FormField>
+          {showDialerProxy && (
+            <FormField
+              label={t('pages.inbounds.form.dialerProxy')}
+              name={['streamSettings', 'sockopt', 'dialerProxy']}
+              tooltip={t('pages.xray.outboundForm.dialerProxyHint')}
+              extra={
+                dialerProxyMissing && (
+                  <Typography.Text type="warning">
+                    {t('pages.xray.outboundForm.dialerProxyMissing')}
+                  </Typography.Text>
+                )
+              }
+            >
+              <Select
+                allowClear
+                showSearch
+                placeholder={t('pages.xray.outboundForm.dialerProxyPlaceholder')}
+                options={dialerProxyOptions}
+              />
+            </FormField>
+          )}
           {showDomainStrategy && (
             <FormField
               label={t('pages.xray.wireguard.domainStrategy')}

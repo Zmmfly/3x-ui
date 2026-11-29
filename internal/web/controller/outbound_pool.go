@@ -63,8 +63,9 @@ func outboundPoolID(raw string) (int, error) {
 }
 
 type outboundPoolOption struct {
-	Tag  string `json:"tag"`
-	Name string `json:"name"`
+	Tag    string  `json:"tag"`
+	Name   string  `json:"name"`
+	Region *string `json:"region,omitempty"`
 }
 
 func outboundPoolOptions(s *service.EgressPoolService) ([]outboundPoolOption, error) {
@@ -74,7 +75,7 @@ func outboundPoolOptions(s *service.EgressPoolService) ([]outboundPoolOption, er
 	}
 	options := make([]outboundPoolOption, 0, len(pools))
 	for _, pool := range pools {
-		options = append(options, outboundPoolOption{Tag: pool.Tag, Name: pool.Name})
+		options = append(options, outboundPoolOption{Tag: pool.Tag, Name: pool.Name, Region: pool.Region})
 	}
 	return options, nil
 }

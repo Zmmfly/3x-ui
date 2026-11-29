@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, Tag, Tooltip } from 'antd';
 import {
@@ -42,6 +42,7 @@ import {
 } from './outbounds-tab-helpers';
 
 interface OutboundColumnsParams {
+  renderUpstream: (row: OutboundRow) => ReactNode;
   testMode: OutboundTestMode;
   rows: OutboundRow[];
   outboundsTraffic: OutboundTrafficRow[];
@@ -56,6 +57,7 @@ interface OutboundColumnsParams {
 }
 
 export function useOutboundColumns({
+  renderUpstream,
   testMode,
   rows,
   outboundsTraffic,
@@ -183,6 +185,12 @@ export function useOutboundColumns({
             </div>
           </div>
         ),
+      },
+      {
+        title: t('pages.inbounds.form.dialerProxy'),
+        key: 'upstream',
+        width: 210,
+        render: (_v, row) => renderUpstream(row),
       },
       {
         title: t('pages.inbounds.address'),
@@ -348,6 +356,15 @@ export function useOutboundColumns({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, i18n.language, testMode, rows, outboundTestStates, outboundsTraffic, showEgressIp],
+    [
+      t,
+      i18n.language,
+      testMode,
+      rows,
+      outboundTestStates,
+      outboundsTraffic,
+      showEgressIp,
+      renderUpstream,
+    ],
   );
 }

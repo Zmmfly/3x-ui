@@ -158,4 +158,37 @@ describe('large subscription upstream lists', () => {
     expect(all).toHaveBeenCalled();
     all.mockRestore();
   });
+
+  it('pins direct and automatic pools, then orders matching nodes by measured delay', () => {
+    const options = upstreamChoices(
+      ['HK offline', 'HK slow', 'HK direct', 'HK pool', 'HK fast', 'unrelated', 'child'],
+      { 'HK fast': 'sub:2:fast' },
+      [{ name: 'HK', tag: 'HK pool', region: 'HK' }],
+      new Map([
+        ['HK slow', { delay: 243 }],
+        ['HK fast', { delay: 0 }],
+        ['unrelated', { delay: 1 }],
+        ['HK direct', { direct: true }],
+      ]),
+      'en-US',
+    );
+    render(<OutboundUpstreamSelect tag="child" choices={options} onChange={vi.fn()} />);
+    const input = screen.getByRole('combobox');
+    fireEvent.mouseDown(input.closest('.ant-select')!);
+    const labels = () =>
+      Array.from(document.querySelectorAll('.ant-select-dropdown .ant-select-item-option')).map(
+        (el) => el.getAttribute('title'),
+      );
+    expect(labels()[0]).toBe('Direct connection');
+    expect(labels()).not.toContain('child');
+    fireEvent.change(input, { target: { value: 'hK' } });
+    expect(labels()).toEqual([
+      'HK direct',
+      options.get('out:HK pool')!.label,
+      'HK fast',
+      'HK slow',
+      'HK offline',
+    ]);
+    expect(screen.getByText('0 ms')).toBeTruthy();
+  });
 });
