@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import { Base64 } from '@/utils';
+import type { SocksOutboundFormSettings } from '@/schemas/forms/outbound-form';
 
+import { simpleAuthToWire } from './outbound-form-adapter';
 import { normalizeUdpHop, upgradeLegacyUdpHop } from './udphop-mask';
 import { upgradeLegacyXdnsMasks } from './xdns-mask';
 
@@ -610,6 +612,27 @@ function parseUrlLink(link: string, expectedProto: string): URL | null {
   }
 }
 
+export function parseSocks5Endpoint(link: string): SocksOutboundFormSettings | null {
+  const text = link.trim();
+  if (!/^socks5:\/\//i.test(text) || /[\r\n\t]/.test(text)) return null;
+  const url = parseUrlLink(text, 'socks5');
+  if (!url?.hostname || !Number(url.port) || (url.pathname && url.pathname !== '/')) return null;
+  if (Boolean(url.username) !== Boolean(url.password)) return null;
+
+  try {
+    // Custom URL schemes leave international hostnames percent-encoded.
+    const host = new URL(`http://${url.hostname}`).hostname;
+    return {
+      address: host.startsWith('[') ? host.slice(1, -1) : host,
+      port: Number(url.port),
+      user: decodeURIComponent(url.username),
+      pass: decodeURIComponent(url.password),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function parseVlessLink(link: string): Raw | null {
   const url = parseUrlLink(link, 'vless');
   if (!url) return null;
@@ -1002,6 +1025,8 @@ export async function parseAmneziaVPNLink(link: string): Promise<Raw | null> {
 export async function parseOutboundLink(link: string): Promise<Raw | null> {
   const trimmed = link.trim();
   if (!trimmed) return null;
+  const socks = parseSocks5Endpoint(trimmed);
+  if (socks) return { protocol: 'socks', settings: simpleAuthToWire(socks) };
   const outbound =
     parseVmessLink(trimmed) ??
     parseVlessLink(trimmed) ??

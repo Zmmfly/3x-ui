@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   parseOutboundLink,
+  parseSocks5Endpoint,
   parseShadowsocksLink,
   parseTrojanLink,
   parseVlessLink,
@@ -1056,6 +1057,60 @@ describe('parseWireguardLink', () => {
   });
 });
 
+describe('parseSocks5Endpoint', () => {
+  it('reads IPv6 and decodes credentials once, leaving the name to the user', async () => {
+    const link = '  SOCKS5://user%40example:p%3A%2525%2B+@[2001:db8::1]:65535#unused  ';
+    expect(parseSocks5Endpoint(link)).toEqual({
+      address: '2001:db8::1',
+      port: 65535,
+      user: 'user@example',
+      pass: 'p:%25++',
+    });
+    expect(await parseOutboundLink(link)).toEqual({
+      protocol: 'socks',
+      settings: {
+        servers: [
+          {
+            address: '2001:db8::1',
+            port: 65535,
+            users: [{ user: 'user@example', pass: 'p:%25++' }],
+          },
+        ],
+      },
+    });
+  });
+
+  it('supports anonymous servers and international hostnames', async () => {
+    const link = 'socks5://例子.测试:1/';
+    expect(parseSocks5Endpoint(link)).toEqual({
+      address: 'xn--fsqu00a.xn--0zwm56d',
+      port: 1,
+      user: '',
+      pass: '',
+    });
+    expect(await parseOutboundLink(link)).toEqual({
+      protocol: 'socks',
+      settings: { servers: [{ address: 'xn--fsqu00a.xn--0zwm56d', port: 1, users: [] }] },
+    });
+  });
+
+  it.each([
+    'http://user:pass@host:1080',
+    'socks5://user:pass@:1080',
+    'socks5://user:pass@host',
+    'socks5://host:0',
+    'socks5://host:65536',
+    'socks5://host:xyz',
+    'socks5://host:1080/path',
+    'socks5://user@host:1080',
+    'socks5://:pass@host:1080',
+    'socks5://user:%GG@host:1080',
+    'socks5://one:1080\nsocks5://two:1080',
+  ])('rejects an invalid SOCKS5 endpoint %j', (link) => {
+    expect(parseSocks5Endpoint(link)).toBeNull();
+  });
+});
+
 describe('parseOutboundLink dispatcher', () => {
   it('dispatches vmess via base64 JSON', async () => {
     const json = {
@@ -1085,7 +1140,7 @@ describe('parseOutboundLink dispatcher', () => {
   });
 
   it('returns null for an unknown scheme', async () => {
-    expect(await parseOutboundLink('socks5://user:pass@host:1080')).toBeNull();
+    expect(await parseOutboundLink('ftp://user:pass@host:21')).toBeNull();
   });
 
   it('returns null for empty input', async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { ConfigProvider } from 'antd';
 
 import { ThemeProvider } from '@/hooks/useTheme';
 import OutboundFormModal from '@/pages/xray/outbounds/OutboundFormModal';
@@ -62,6 +63,107 @@ describe('OutboundFormModal', () => {
     renderModal(null);
     expect(document.querySelector('.ant-modal')).toBeTruthy();
     expect(fieldLabels().length).toBeGreaterThan(0);
+  });
+
+  it('fills SOCKS connection fields from a link and creates the outbound under its manual tag', async () => {
+    const onConfirm = vi.fn();
+    renderWithProviders(
+      <ConfigProvider virtual={false}>
+        <OutboundFormModal
+          open
+          outbound={null}
+          existingTags={['parent']}
+          initialUpstream="out:parent"
+          onClose={() => {}}
+          onConfirm={onConfirm}
+        />
+      </ConfigProvider>,
+    );
+    chooseSelectOption('protocol', 'socks');
+    const link = await screen.findByLabelText('SOCKS5 link');
+    const tag = screen.getByLabelText('Tag') as HTMLInputElement;
+    const create = screen.getByRole('button', { name: 'Create' });
+    const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    const paste = (text: string) => fireEvent.change(link, { target: { value: text } });
+    const submit = () =>
+      act(async () => {
+        fireEvent.click(create);
+      });
+
+    paste('socks5://user%40example:p%3A%25@[2001:db8::5]:1080#unused');
+    expect(value('Address')).toBe('2001:db8::5');
+    expect(value('Port')).toBe('1080');
+    expect(value('Username')).toBe('user@example');
+    expect(value('Password')).toBe('p:%');
+    expect(tag.value).toBe('');
+    await submit();
+    expect(await screen.findByText('Tag is required')).toBeTruthy();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.change(tag, { target: { value: 'my-office' } });
+    paste('socks5://invalid:99999');
+    expect(await screen.findByText(/Enter a valid SOCKS5 link/)).toBeTruthy();
+    expect(value('Address')).toBe('2001:db8::5');
+    await submit();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    paste('socks5://proxy.example:1081#another-name');
+    expect(tag.value).toBe('my-office');
+    expect(value('Username')).toBe('');
+    expect(value('Password')).toBe('');
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'edited.example' } });
+    await submit();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tag: 'my-office',
+        protocol: 'socks',
+        settings: { servers: [{ address: 'edited.example', port: 1081, users: [] }] },
+      }),
+      'out:parent',
+    );
+    expect(onConfirm.mock.calls[0][0]).not.toHaveProperty('socks5Link');
+  });
+
+  it('imports a SOCKS5 link from the JSON tab while retaining the edited outbound name and upstream', async () => {
+    const onConfirm = vi.fn();
+    renderWithProviders(
+      <OutboundFormModal
+        open
+        outbound={{ protocol: 'socks', tag: 'office', sendThrough: '127.0.0.1', settings: {} }}
+        initialUpstream="out:parent"
+        existingTags={['office', 'parent']}
+        onClose={() => {}}
+        onConfirm={onConfirm}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText('SOCKS5 link'), { target: { value: 'invalid' } });
+    await screen.findByText(/Enter a valid SOCKS5 link/);
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    fireEvent.change(screen.getByPlaceholderText(/vmess:\/\//), {
+      target: { value: 'socks5://user:pass@proxy.example:1080#unused' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    });
+    expect((screen.getByLabelText('SOCKS5 link') as HTMLInputElement).value).toBe('');
+    expect(onConfirm).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    });
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tag: 'office',
+        sendThrough: '127.0.0.1',
+        settings: {
+          servers: [
+            { address: 'proxy.example', port: 1080, users: [{ user: 'user', pass: 'pass' }] },
+          ],
+        },
+      }),
+      'out:parent',
+    );
   });
 
   it('field structure differs per protocol (not a vacuous snapshot loop)', async () => {

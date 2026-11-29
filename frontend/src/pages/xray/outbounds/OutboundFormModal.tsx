@@ -46,6 +46,7 @@ import {
   ServerTarget,
   ShadowsocksFields,
   SocksFields,
+  SocksLinkField,
   TrojanFields,
   VlessFields,
   VmessFields,
@@ -93,7 +94,9 @@ export default function OutboundFormModal({
   const { t } = useTranslation();
   const uid = useId();
   const [messageApi, messageContextHolder] = message.useMessage();
-  const methods = useForm<OutboundFormValues>({ defaultValues: buildAddModeValues() });
+  const methods = useForm<OutboundFormValues & { socks5Link?: string }>({
+    defaultValues: buildAddModeValues(),
+  });
   const [activeKey, setActiveKey] = useState('1');
   const [jsonText, setJsonText] = useState('');
   const [jsonDirty, setJsonDirty] = useState(false);
@@ -137,7 +140,7 @@ export default function OutboundFormModal({
 
   /*
    * Parse a share link (vmess:// / vless:// / trojan:// / ss:// /
-   * hysteria2:// / wireguard:// / vpn://) and replace form state with the result.
+   * hysteria2:// / wireguard:// / vpn:// / socks5://) and replace form state with the result.
    * The current tag is preserved when the parsed link doesn't carry one.
    */
   async function importLink() {
@@ -150,8 +153,13 @@ export default function OutboundFormModal({
     }
     const currentTag = methods.getValues('tag');
     if (!parsed.tag && currentTag) parsed.tag = currentTag;
-    const next = rawOutboundToFormValues(parsed, subscriptionRefs);
-    methods.reset(next);
+    let next = rawOutboundToFormValues(parsed, subscriptionRefs);
+    if (next.protocol === 'socks') {
+      const current = methods.getValues();
+      if (current.protocol === 'socks') next = { ...current, settings: next.settings };
+      else next.upstreamRef = current.upstreamRef;
+    }
+    methods.reset({ ...next, socks5Link: '' });
     setJsonText(JSON.stringify(formValuesToWirePayload(next, subscriptionRefs), null, 2));
     setJsonDirty(false);
     setLinkInput('');
@@ -165,6 +173,7 @@ export default function OutboundFormModal({
     if (initialUpstream) initial.upstreamRef = initialUpstream;
     methods.reset(initial);
     setActiveKey('1');
+    setLinkInput('');
     setJsonText('');
     setJsonDirty(false);
   }, [open, outboundProp, initialUpstream, methods]);
@@ -437,6 +446,7 @@ export default function OutboundFormModal({
                         <Select id="protocol" options={PROTOCOL_OPTIONS} />
                       </FormField>
 
+                      {protocol === 'socks' && <SocksLinkField />}
                       <Controller
                         control={methods.control}
                         name="tag"
@@ -678,7 +688,7 @@ export default function OutboundFormModal({
                       <Input.Search
                         aria-label={t('pages.clients.link')}
                         value={linkInput}
-                        placeholder="vmess:// vless:// trojan:// ss:// hysteria2:// wireguard://"
+                        placeholder="vmess:// vless:// trojan:// ss:// socks5:// hysteria2:// wireguard://"
                         enterButton="Import"
                         onChange={(e) => setLinkInput(e.target.value)}
                         onSearch={importLink}

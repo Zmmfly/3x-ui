@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Tag já usada por outra saída",
+        "socks5Link": "Link SOCKS5",
+        "socks5LinkInvalid": "Insira um link SOCKS5 válido com um host e uma porta entre 1 e 65535.",
         "tagRequired": "A tag é obrigatória",
         "tagPlaceholder": "tag-única",
         "localIpPlaceholder": "IP local",

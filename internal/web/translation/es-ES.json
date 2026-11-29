@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Etiqueta ya usada por otra salida",
+        "socks5Link": "Enlace SOCKS5",
+        "socks5LinkInvalid": "Introduce un enlace SOCKS5 válido con un host y un puerto entre 1 y 65535.",
         "tagRequired": "La etiqueta es obligatoria",
         "tagPlaceholder": "etiqueta-única",
         "localIpPlaceholder": "IP local",

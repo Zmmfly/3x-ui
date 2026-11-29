@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "该标签已被其他出站使用",
+        "socks5Link": "SOCKS5 链接",
+        "socks5LinkInvalid": "请输入有效的 SOCKS5 链接，包含主机地址和 1 至 65535 之间的端口。",
         "tagRequired": "标签为必填项",
         "tagPlaceholder": "唯一标签",
         "localIpPlaceholder": "本地 IP",

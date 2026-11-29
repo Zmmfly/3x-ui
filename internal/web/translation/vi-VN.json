@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Tag đã được dùng bởi outbound khác",
+        "socks5Link": "Liên kết SOCKS5",
+        "socks5LinkInvalid": "Nhập liên kết SOCKS5 hợp lệ có địa chỉ máy chủ và cổng từ 1 đến 65535.",
         "tagRequired": "Tag là bắt buộc",
         "tagPlaceholder": "tag-duy-nhất",
         "localIpPlaceholder": "IP nội bộ",

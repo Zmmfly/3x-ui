@@ -757,7 +757,7 @@ function shadowsocksToWire(s: ShadowsocksOutboundFormSettings) {
   };
 }
 
-function simpleAuthToWire(s: SimpleAuthFormSettings) {
+export function simpleAuthToWire(s: SimpleAuthFormSettings) {
   return {
     servers: [
       {

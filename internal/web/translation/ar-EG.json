@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "الوسم مستخدم بالفعل من قبل صادر آخر",
+        "socks5Link": "رابط SOCKS5",
+        "socks5LinkInvalid": "أدخل رابط SOCKS5 صالحًا يتضمن مضيفًا ومنفذًا من 1 إلى 65535.",
         "tagRequired": "الوسم مطلوب",
         "tagPlaceholder": "وسم-فريد",
         "localIpPlaceholder": "IP محلي",

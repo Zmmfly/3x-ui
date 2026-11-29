@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Tag sudah digunakan oleh outbound lain",
+        "socks5Link": "Tautan SOCKS5",
+        "socks5LinkInvalid": "Masukkan tautan SOCKS5 yang valid dengan host dan port antara 1 dan 65535.",
         "tagRequired": "Tag wajib diisi",
         "tagPlaceholder": "tag-unik",
         "localIpPlaceholder": "IP lokal",

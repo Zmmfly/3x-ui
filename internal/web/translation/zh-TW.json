@@ -2172,6 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "該標籤已被其他出站使用",
+        "socks5Link": "SOCKS5 連結",
+        "socks5LinkInvalid": "請輸入有效的 SOCKS5 連結，包含主機位址及 1 至 65535 之間的連接埠。",
         "tagRequired": "標籤為必填",
         "tagPlaceholder": "唯一標籤",
         "localIpPlaceholder": "本地 IP",
