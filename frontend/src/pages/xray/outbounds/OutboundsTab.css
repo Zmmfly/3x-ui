@@ -419,7 +419,7 @@
 
 @media (max-width: 575px) {
   .outbound-pool-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
   }
 }
 
