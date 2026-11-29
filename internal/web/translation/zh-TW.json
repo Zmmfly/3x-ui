@@ -2271,6 +2271,13 @@
         "nameError": "請輸入名稱，最多 256 個 UTF-8 位元組。",
         "intervalError": "請輸入至少 5 秒的整數。"
       },
+      "cardOrder": {
+        "original": "原始順序",
+        "trafficDesc": "總流量由高到低",
+        "trafficAsc": "總流量由低到高",
+        "latencyAsc": "延遲由低到高",
+        "latencyDesc": "延遲由高到低"
+      },
       "outboundSub": {
         "manage": "訂閱",
         "title": "出站訂閱",

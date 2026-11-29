@@ -69,7 +69,6 @@ import {
   nativeProxy,
   originalOutboundIndex,
 } from './outbounds-tab-helpers';
-import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
 import OutboundPoolsModal from './OutboundPoolsModal';
@@ -632,21 +631,6 @@ export default function OutboundsTab({
       effectiveTestMode(row, testMode, templateSettings, subscriptionOutboundRefs),
     [testMode, templateSettings, subscriptionOutboundRefs],
   );
-  const columns = useOutboundColumns({
-    renderUpstream: renderManualUpstream,
-    modeForRow,
-    testMode,
-    rows,
-    outboundsTraffic,
-    outboundTestStates,
-    openEdit,
-    setFirst,
-    moveUp,
-    moveDown,
-    confirmDelete,
-    onResetTraffic,
-    onTest,
-  });
 
   return (
     <>
@@ -752,36 +736,21 @@ export default function OutboundsTab({
           </Col>
         </Row>
 
-        {isMobile ? (
-          <OutboundCardList
-            renderUpstream={renderManualUpstream}
-            rows={rows}
-            testMode={testMode}
-            outboundsTraffic={outboundsTraffic}
-            outboundTestStates={outboundTestStates}
-            setFirst={setFirst}
-            openEdit={openEdit}
-            onResetTraffic={onResetTraffic}
-            confirmDelete={confirmDelete}
-            onTest={onTest}
-          />
-        ) : (
-          <Table
-            columns={columns}
-            dataSource={rows}
-            rowKey={(r) => r.key}
-            pagination={false}
-            size="small"
-            locale={{
-              emptyText: (
-                <div className="card-empty">
-                  <ExportOutlined aria-hidden style={{ fontSize: 32, marginBottom: 8 }} />
-                  <div>{t('noData')}</div>
-                </div>
-              ),
-            }}
-          />
-        )}
+        <OutboundCardList
+          renderUpstream={renderManualUpstream}
+          modeForRow={modeForRow}
+          rows={rows}
+          testMode={testMode}
+          outboundsTraffic={outboundsTraffic}
+          outboundTestStates={outboundTestStates}
+          setFirst={setFirst}
+          moveUp={moveUp}
+          moveDown={moveDown}
+          openEdit={openEdit}
+          onResetTraffic={onResetTraffic}
+          confirmDelete={confirmDelete}
+          onTest={onTest}
+        />
 
         <OutboundFormModal
           open={modalOpen}
@@ -811,24 +780,24 @@ export default function OutboundsTab({
           json
         />
 
-        {!!outboundPools?.length && (
-          <section aria-labelledby={`${uid}-pool-upstreams`}>
-            <div className="outbound-pool-heading">
-              <h3 id={`${uid}-pool-upstreams`}>
-                {t('pages.xray.outboundPools.title')} · {t('pages.inbounds.form.dialerProxy')}
-              </h3>
-              <Tooltip
-                title={t('pages.xray.outboundForm.poolUpstreamHint')}
-                trigger={['hover', 'focus', 'click']}
-              >
-                <Button
-                  size="small"
-                  type="text"
-                  aria-label={t('pages.xray.outboundForm.poolUpstreamHint')}
-                  icon={<InfoCircleOutlined aria-hidden />}
-                />
-              </Tooltip>
-            </div>
+        <section aria-labelledby={`${uid}-pool-upstreams`}>
+          <div className="outbound-pool-heading">
+            <h3 id={`${uid}-pool-upstreams`}>
+              {t('pages.xray.outboundPools.title')} · {t('pages.inbounds.form.dialerProxy')}
+            </h3>
+            <Tooltip
+              title={t('pages.xray.outboundForm.poolUpstreamHint')}
+              trigger={['hover', 'focus', 'click']}
+            >
+              <Button
+                size="small"
+                type="text"
+                aria-label={t('pages.xray.outboundForm.poolUpstreamHint')}
+                icon={<InfoCircleOutlined aria-hidden />}
+              />
+            </Tooltip>
+          </div>
+          {outboundPools?.length ? (
             <ul className="outbound-pool-grid">
               {outboundPools.map((pool, index) => {
                 const name =
@@ -857,8 +826,10 @@ export default function OutboundsTab({
                 );
               })}
             </ul>
-          </section>
-        )}
+          ) : (
+            <span className="outbound-section-empty">{t('noData')}</span>
+          )}
+        </section>
         <SubscriptionOutbounds
           modeForRow={modeForRow}
           subscriptionOutbounds={subscriptionOutbounds ?? []}
@@ -878,7 +849,6 @@ export default function OutboundsTab({
           outboundsTraffic={outboundsTraffic}
           subscriptionTestStates={subscriptionTestStates}
           testMode={testMode}
-          isMobile={isMobile}
           onTestSubscription={onTestSubscription}
         />
       </Space>

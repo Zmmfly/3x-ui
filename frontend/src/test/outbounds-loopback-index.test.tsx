@@ -18,78 +18,42 @@ function settingsWithHiddenLoopback(): XraySettingsValue {
 }
 
 describe('OutboundsTab hidden-loopback index mapping', () => {
-  it('probes the outbound at its real array index, not the positional row index', () => {
-    const onTest = vi.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  it.each([false, true])(
+    'probes the outbound at its real array index when mobile=%s',
+    (isMobile) => {
+      const onTest = vi.fn();
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    renderWithProviders(
-      <QueryClientProvider client={queryClient}>
-        <OutboundsTab
-          templateSettings={settingsWithHiddenLoopback()}
-          setTemplateSettings={vi.fn()}
-          outboundsTraffic={[]}
-          outboundTestStates={{}}
-          subscriptionTestStates={{}}
-          testingAll={false}
-          inboundTags={[]}
-          isMobile={false}
-          onResetTraffic={vi.fn()}
-          onTest={onTest}
-          onTestSubscription={vi.fn()}
-          onTestAll={vi.fn()}
-          onShowWarp={vi.fn()}
-          onShowNord={vi.fn()}
-          onShowPia={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
+      renderWithProviders(
+        <QueryClientProvider client={queryClient}>
+          <OutboundsTab
+            templateSettings={settingsWithHiddenLoopback()}
+            setTemplateSettings={vi.fn()}
+            outboundsTraffic={[]}
+            outboundTestStates={{}}
+            subscriptionTestStates={{}}
+            testingAll={false}
+            inboundTags={[]}
+            isMobile={isMobile}
+            onResetTraffic={vi.fn()}
+            onTest={onTest}
+            onTestSubscription={vi.fn()}
+            onTestAll={vi.fn()}
+            onShowWarp={vi.fn()}
+            onShowNord={vi.fn()}
+            onShowPia={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
 
-    const tbody = document.querySelector('.ant-table-tbody');
-    const tableRows = tbody?.querySelectorAll('tr.ant-table-row') ?? [];
-    expect(tableRows.length).toBe(2);
+      const cards = document.querySelectorAll('.manual-outbound-grid .outbound-card');
+      expect(cards.length).toBe(2);
 
-    const checkButton = tableRows[1].querySelector(
-      'button[aria-label="Check"]',
-    ) as HTMLButtonElement;
-    fireEvent.click(checkButton);
+      const checkButton = cards[1].querySelector('button[aria-label="Check"]') as HTMLButtonElement;
+      fireEvent.click(checkButton);
 
-    expect(onTest).toHaveBeenCalledTimes(1);
-    expect(onTest.mock.calls[0][0]).toBe(2);
-  });
-
-  it('probes the real array index from the mobile card list as well', () => {
-    const onTest = vi.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
-    renderWithProviders(
-      <QueryClientProvider client={queryClient}>
-        <OutboundsTab
-          templateSettings={settingsWithHiddenLoopback()}
-          setTemplateSettings={vi.fn()}
-          outboundsTraffic={[]}
-          outboundTestStates={{}}
-          subscriptionTestStates={{}}
-          testingAll={false}
-          inboundTags={[]}
-          isMobile
-          onResetTraffic={vi.fn()}
-          onTest={onTest}
-          onTestSubscription={vi.fn()}
-          onTestAll={vi.fn()}
-          onShowWarp={vi.fn()}
-          onShowNord={vi.fn()}
-          onShowPia={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
-
-    const cards = document.querySelectorAll('.outbound-card');
-    expect(cards.length).toBe(2);
-
-    const checkButton = cards[1].querySelector('button[aria-label="Check"]') as HTMLButtonElement;
-    fireEvent.click(checkButton);
-
-    expect(onTest).toHaveBeenCalledTimes(1);
-    expect(onTest.mock.calls[0][0]).toBe(2);
-  });
+      expect(onTest).toHaveBeenCalledTimes(1);
+      expect(onTest.mock.calls[0][0]).toBe(2);
+    },
+  );
 });

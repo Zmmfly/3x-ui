@@ -2271,6 +2271,13 @@
         "nameError": "UTF-8 biçiminde en fazla 256 bayt uzunluğunda bir ad girin.",
         "intervalError": "En az 5 olacak şekilde saniye cinsinden bir tam sayı girin."
       },
+      "cardOrder": {
+        "original": "Özgün sıralama",
+        "trafficDesc": "En fazla trafik",
+        "trafficAsc": "En az trafik",
+        "latencyAsc": "En düşük gecikme",
+        "latencyDesc": "En yüksek gecikme"
+      },
       "outboundSub": {
         "manage": "Abonelikler",
         "title": "Giden Bağlantı Abonelikleri",

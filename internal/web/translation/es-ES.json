@@ -2271,6 +2271,13 @@
         "nameError": "Introduce un nombre de hasta 256 bytes en UTF-8.",
         "intervalError": "Introduce un número entero de segundos, al menos 5."
       },
+      "cardOrder": {
+        "original": "Orden original",
+        "trafficDesc": "Mayor tráfico",
+        "trafficAsc": "Menor tráfico",
+        "latencyAsc": "Menor latencia",
+        "latencyDesc": "Mayor latencia"
+      },
       "outboundSub": {
         "manage": "Suscripciones",
         "title": "Suscripciones de salida",

@@ -2271,6 +2271,13 @@
         "nameError": "Insira um nome de até 256 bytes em UTF-8.",
         "intervalError": "Insira um número inteiro de segundos, no mínimo 5."
       },
+      "cardOrder": {
+        "original": "Ordem original",
+        "trafficDesc": "Maior tráfego",
+        "trafficAsc": "Menor tráfego",
+        "latencyAsc": "Menor latência",
+        "latencyDesc": "Maior latência"
+      },
       "outboundSub": {
         "manage": "Assinaturas",
         "title": "Assinaturas de Saída",

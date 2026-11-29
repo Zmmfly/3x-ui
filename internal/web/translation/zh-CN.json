@@ -2271,6 +2271,13 @@
         "nameError": "请填写名称，最多 256 个 UTF-8 字节。",
         "intervalError": "请输入不少于 5 秒的整数。"
       },
+      "cardOrder": {
+        "original": "原始顺序",
+        "trafficDesc": "总流量从高到低",
+        "trafficAsc": "总流量从低到高",
+        "latencyAsc": "延时从低到高",
+        "latencyDesc": "延时从高到低"
+      },
       "outboundSub": {
         "manage": "订阅",
         "title": "出站订阅",

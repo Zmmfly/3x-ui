@@ -2271,6 +2271,13 @@
         "nameError": "UTF-8 で 256 バイト以内の名前を入力してください。",
         "intervalError": "5 以上の整数で秒数を入力してください。"
       },
+      "cardOrder": {
+        "original": "元の順序",
+        "trafficDesc": "通信量が多い順",
+        "trafficAsc": "通信量が少ない順",
+        "latencyAsc": "遅延が低い順",
+        "latencyDesc": "遅延が高い順"
+      },
       "outboundSub": {
         "manage": "サブスクリプション",
         "title": "アウトバウンドサブスクリプション",

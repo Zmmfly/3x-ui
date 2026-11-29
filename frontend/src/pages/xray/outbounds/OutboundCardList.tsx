@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, Tag, Tooltip } from 'antd';
 import {
   RetweetOutlined,
   MoreOutlined,
   EditOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
   DeleteOutlined,
   VerticalAlignTopOutlined,
   ThunderboltOutlined,
@@ -16,7 +18,6 @@ import {
 
 import { SizeFormatter } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
-import { OutboundProtocols as Protocols } from '@/schemas/primitives';
 import type {
   OutboundTestMode,
   OutboundTestState,
@@ -29,21 +30,26 @@ import TestResultPopover from './TestResultPopover';
 import {
   countryFlag,
   countryName,
+  hasStreamTags,
   isTesting,
   isUntestable,
   outboundAddresses,
   showSecurity,
+  testModeLabel,
   testResult,
   trafficFor,
 } from './outbounds-tab-helpers';
 
 interface OutboundCardListProps {
   renderUpstream: (row: OutboundRow) => ReactNode;
+  modeForRow: (row: OutboundRow) => OutboundTestMode;
   rows: OutboundRow[];
   testMode: OutboundTestMode;
   outboundsTraffic: OutboundTrafficRow[];
   outboundTestStates: Record<number, OutboundTestState>;
   setFirst: (idx: number) => void;
+  moveUp: (idx: number) => void;
+  moveDown: (idx: number) => void;
   openEdit: (idx: number) => void;
   onResetTraffic: (tag: string) => void;
   confirmDelete: (idx: number) => void;
@@ -52,17 +58,22 @@ interface OutboundCardListProps {
 
 export default function OutboundCardList({
   renderUpstream,
+  modeForRow,
   rows,
   testMode,
   outboundsTraffic,
   outboundTestStates,
   setFirst,
+  moveUp,
+  moveDown,
   openEdit,
   onResetTraffic,
   confirmDelete,
   onTest,
 }: OutboundCardListProps) {
   const { t, i18n } = useTranslation();
+  const titleId = useId();
+  const [showAllEgress, setShowAllEgress] = useState(false);
   const [showEgressIp, setShowEgressIp] = useState<Record<string, boolean>>({});
 
   const setCardEgressVisible = (key: string, visible: boolean) => {
@@ -72,7 +83,7 @@ export default function OutboundCardList({
   const renderEgress = (testKey: number, rowKey: string) => {
     const result = testResult(outboundTestStates, testKey);
     const egress = result?.egress;
-    const isEgressVisible = !!showEgressIp[rowKey];
+    const isEgressVisible = showEgressIp[rowKey] ?? showAllEgress;
     const flag = countryFlag(egress?.country);
     const name = countryName(egress?.country, i18n.language);
     const addresses = [
@@ -110,7 +121,13 @@ export default function OutboundCardList({
             )}
           </Tooltip>
           {egress.country && (
-            <CountryPill flag={flag} name={name || egress.country} warp={egress.warp} />
+            <Tooltip
+              title={egress.warp ? `Cloudflare trace · WARP ${egress.warp}` : 'Cloudflare trace'}
+            >
+              <span>
+                <CountryPill flag={flag} name={name || egress.country} warp={egress.warp} />
+              </span>
+            </Tooltip>
           )}
         </div>
         {addresses.map((addr) => (
@@ -143,132 +160,189 @@ export default function OutboundCardList({
     );
   }
 
-  if (rows.length === 0) {
-    return (
-      <div className="card-empty">
-        <ExportOutlined style={{ fontSize: 32, marginBottom: 8 }} aria-hidden="true" />
-        <div>{t('noData')}</div>
-      </div>
-    );
-  }
   return (
-    <>
-      {rows.map((record, index) => (
-        <div key={record.key} className="outbound-card">
-          <div className="card-head">
-            <div className="card-identity">
-              <span className="card-num">{index + 1}</span>
-              <Tooltip title={record.tag}>
-                <span className="tag-name">{record.tag}</span>
-              </Tooltip>
-              <Tag color="green">{record.protocol}</Tag>
-              {[Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].includes(
-                record.protocol as never,
-              ) && (
-                <>
-                  <Tag>{record.streamSettings?.network}</Tag>
-                  {showSecurity(record.streamSettings?.security) && (
-                    <Tag color="purple">{record.streamSettings?.security}</Tag>
-                  )}
-                </>
-              )}
-            </div>
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  ...(index > 0
-                    ? [
-                        {
-                          key: 'top',
-                          label: (
-                            <>
-                              <VerticalAlignTopOutlined aria-hidden />{' '}
-                              {t('pages.xray.outbound.moveToTop')}
-                            </>
-                          ),
-                          onClick: () => setFirst(index),
-                        },
-                      ]
-                    : []),
-                  {
-                    key: 'edit',
-                    label: (
-                      <>
-                        <EditOutlined aria-hidden /> {t('edit')}
-                      </>
-                    ),
-                    onClick: () => openEdit(index),
-                  },
-                  {
-                    key: 'reset',
-                    label: (
-                      <>
-                        <RetweetOutlined aria-hidden /> {t('pages.inbounds.resetTraffic')}
-                      </>
-                    ),
-                    onClick: () => onResetTraffic(record.tag || ''),
-                  },
-                  {
-                    key: 'del',
-                    danger: true,
-                    label: (
-                      <>
-                        <DeleteOutlined aria-hidden /> {t('delete')}
-                      </>
-                    ),
-                    onClick: () => confirmDelete(index),
-                  },
-                ],
+    <section aria-labelledby={titleId}>
+      <div className="outbound-pool-heading">
+        <h3 id={titleId}>3x-ui · {t('pages.xray.Outbounds')}</h3>
+        {rows.some((row) => {
+          const egress = testResult(outboundTestStates, row.key)?.egress;
+          return egress?.ipv4 || egress?.ipv6;
+        }) && (
+          <Tooltip title={t('pages.index.toggleIpVisibility')}>
+            <Button
+              size="small"
+              type="text"
+              aria-label={t('pages.index.toggleIpVisibility')}
+              aria-pressed={showAllEgress}
+              icon={
+                showAllEgress ? <EyeOutlined aria-hidden /> : <EyeInvisibleOutlined aria-hidden />
+              }
+              onClick={() => {
+                setShowAllEgress(!showAllEgress);
+                setShowEgressIp({});
               }}
-            >
-              <Button
-                shape="circle"
-                size="small"
-                icon={<MoreOutlined aria-hidden />}
-                aria-label={t('more')}
-              />
-            </Dropdown>
-          </div>
-          {upstreamField(record)}
-          {outboundAddresses(record).length > 0 && (
-            <div className="address-list">
-              {outboundAddresses(record).map((addr) => (
-                <Tooltip key={addr} title={addr}>
-                  <span className="address-pill">{addr}</span>
-                </Tooltip>
-              ))}
-            </div>
-          )}
-          {renderEgress(record.key, String(record.key))}
-          <div className="card-foot">
-            <span className="traffic-up">
-              ↑ {SizeFormatter.sizeFormat(trafficFor(outboundsTraffic, record).up)}
-            </span>
-            <span className="traffic-sep" />
-            <span className="traffic-down">
-              ↓ {SizeFormatter.sizeFormat(trafficFor(outboundsTraffic, record).down)}
-            </span>
-            <span className="card-test">
-              {testResult(outboundTestStates, record.key) ? (
-                <TestResultPopover result={testResult(outboundTestStates, record.key)!} />
-              ) : isTesting(outboundTestStates, record.key) ? (
-                <LoadingOutlined aria-hidden />
-              ) : null}
-              <Button
-                type="primary"
-                shape="circle"
-                size="small"
-                loading={isTesting(outboundTestStates, record.key)}
-                disabled={isUntestable(record) || isTesting(outboundTestStates, record.key)}
-                icon={<ThunderboltOutlined aria-hidden />}
-                aria-label={t('check')}
-                onClick={() => onTest(record.key, testMode)}
-              />
-            </span>
-          </div>
+            />
+          </Tooltip>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <div className="card-empty">
+          <ExportOutlined style={{ fontSize: 32, marginBottom: 8 }} aria-hidden="true" />
+          <div>{t('noData')}</div>
         </div>
-      ))}
-    </>
+      ) : (
+        <ul className="manual-outbound-grid">
+          {rows.map((record, index) => {
+            const addresses = outboundAddresses(record);
+            const traffic = trafficFor(outboundsTraffic, record);
+            const result = testResult(outboundTestStates, record.key);
+            const testing = isTesting(outboundTestStates, record.key);
+            return (
+              <li key={record.tag || record.key} className="outbound-card">
+                <div className="card-head">
+                  <div className="identity-cell">
+                    <div className="manual-outbound-name">
+                      <span className="card-num">{index + 1}</span>
+                      <span className="tag-name" title={record.tag}>
+                        {record.tag || '—'}
+                      </span>
+                    </div>
+                    <div className="protocol-line">
+                      <Tag color="green">{record.protocol}</Tag>
+                      {hasStreamTags(record) && (
+                        <>
+                          <Tag>{record.streamSettings?.network}</Tag>
+                          {showSecurity(record.streamSettings?.security) && (
+                            <Tag color="purple">{record.streamSettings?.security}</Tag>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="manual-outbound-actions">
+                    <Button
+                      shape="circle"
+                      size="small"
+                      icon={<EditOutlined aria-hidden />}
+                      aria-label={t('edit')}
+                      title={t('edit')}
+                      onClick={() => openEdit(index)}
+                    />
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: [
+                          ...(index > 0
+                            ? [
+                                {
+                                  key: 'top',
+                                  label: (
+                                    <>
+                                      <VerticalAlignTopOutlined aria-hidden />{' '}
+                                      {t('pages.xray.outbound.moveToTop')}
+                                    </>
+                                  ),
+                                  onClick: () => setFirst(index),
+                                },
+                              ]
+                            : []),
+                          {
+                            key: 'up',
+                            icon: <ArrowUpOutlined aria-hidden />,
+                            label: t('pages.inbounds.form.moveUp'),
+                            disabled: index === 0,
+                            onClick: () => moveUp(index),
+                          },
+                          {
+                            key: 'down',
+                            icon: <ArrowDownOutlined aria-hidden />,
+                            label: t('pages.inbounds.form.moveDown'),
+                            disabled: index === rows.length - 1,
+                            onClick: () => moveDown(index),
+                          },
+                          {
+                            key: 'reset',
+                            label: (
+                              <>
+                                <RetweetOutlined aria-hidden /> {t('pages.inbounds.resetTraffic')}
+                              </>
+                            ),
+                            onClick: () => onResetTraffic(record.tag || ''),
+                          },
+                          {
+                            key: 'del',
+                            danger: true,
+                            label: (
+                              <>
+                                <DeleteOutlined aria-hidden /> {t('delete')}
+                              </>
+                            ),
+                            onClick: () => confirmDelete(index),
+                          },
+                        ],
+                      }}
+                    >
+                      <Button
+                        shape="circle"
+                        size="small"
+                        icon={<MoreOutlined aria-hidden />}
+                        aria-label={t('more')}
+                      />
+                    </Dropdown>
+                  </div>
+                </div>
+                {addresses.length > 0 && (
+                  <div className="address-list">
+                    {addresses.map((addr) => (
+                      <Tooltip key={addr} title={addr}>
+                        <span className="address-pill">{addr}</span>
+                      </Tooltip>
+                    ))}
+                  </div>
+                )}
+                {renderEgress(record.key, record.tag || String(record.key))}
+                <div className="manual-outbound-controls">
+                  {upstreamField(record)}
+                  <div className="card-foot">
+                    <span className="traffic-up">↑ {SizeFormatter.sizeFormat(traffic.up)}</span>
+                    <span className="traffic-down">↓ {SizeFormatter.sizeFormat(traffic.down)}</span>
+                    <span className="card-test">
+                      {result ? (
+                        <TestResultPopover result={result} />
+                      ) : testing ? (
+                        <LoadingOutlined aria-label={t('loading')} />
+                      ) : null}
+                      <Tooltip
+                        title={
+                          <>
+                            <div>
+                              {t('check')} ({testModeLabel(modeForRow(record), t)})
+                            </div>
+                            {!result?.egress && !isUntestable(record) && (
+                              <div>{t('pages.xray.outbound.egressHint')}</div>
+                            )}
+                          </>
+                        }
+                      >
+                        <Button
+                          type="primary"
+                          shape="circle"
+                          size="small"
+                          loading={testing}
+                          disabled={isUntestable(record) || testing}
+                          icon={<ThunderboltOutlined aria-hidden />}
+                          aria-label={t('check')}
+                          onClick={() => onTest(record.key, testMode)}
+                        />
+                      </Tooltip>
+                    </span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

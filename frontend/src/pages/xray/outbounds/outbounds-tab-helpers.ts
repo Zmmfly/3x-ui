@@ -99,6 +99,12 @@ export function showSecurity(security?: string): boolean {
   return security === 'tls' || security === 'reality';
 }
 
+export function hasStreamTags(row: OutboundRow): boolean {
+  return [Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].some(
+    (protocol) => isOutboundProtocol(row, protocol),
+  );
+}
+
 export function testModeLabel(mode: string, t: TFunction): string {
   return mode === 'real' ? t('pages.xray.outbound.modeRealDelay') : mode.toUpperCase();
 }

@@ -2271,6 +2271,13 @@
         "nameError": "Masukkan nama hingga 256 byte dalam UTF-8.",
         "intervalError": "Masukkan jumlah detik berupa bilangan bulat, minimal 5."
       },
+      "cardOrder": {
+        "original": "Urutan asli",
+        "trafficDesc": "Trafik terbanyak",
+        "trafficAsc": "Trafik tersedikit",
+        "latencyAsc": "Latensi terendah",
+        "latencyDesc": "Latensi tertinggi"
+      },
       "outboundSub": {
         "manage": "Langganan",
         "title": "Langganan Outbound",

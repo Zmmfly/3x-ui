@@ -2392,6 +2392,13 @@
         "nameError": "Enter a name of up to 256 UTF-8 bytes.",
         "intervalError": "Enter a whole number of seconds, at least 5."
       },
+      "cardOrder": {
+        "original": "Original order",
+        "trafficDesc": "Most traffic",
+        "trafficAsc": "Least traffic",
+        "latencyAsc": "Lowest latency",
+        "latencyDesc": "Highest latency"
+      },
       "outboundSub": {
         "manage": "Subscriptions",
         "title": "Outbound Subscriptions",

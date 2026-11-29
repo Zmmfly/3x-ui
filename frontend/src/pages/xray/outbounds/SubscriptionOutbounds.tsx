@@ -1,11 +1,9 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Checkbox, Empty, Pagination, Select, Table, Tag, Tooltip } from 'antd';
-import { ThunderboltOutlined, LoadingOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import { Button, Checkbox, Empty, Pagination, Select, Tag, Tooltip } from 'antd';
+import { LoadingOutlined, SwapOutlined, ThunderboltOutlined } from '@ant-design/icons';
 
 import { IntlUtil, SizeFormatter } from '@/utils';
-import { OutboundProtocols as Protocols } from '@/schemas/primitives';
 import type { PoolState } from '@/schemas/outboundPool';
 import type {
   OutboundTestMode,
@@ -17,18 +15,21 @@ import type { OutboundRow } from './outbounds-tab-types';
 import TestResultPopover from './TestResultPopover';
 import {
   effectiveTestMode,
+  hasStreamTags,
   isTesting,
   isUntestable,
   latestOutboundCheck,
+  measuredDelay,
   nativeProxy,
   outboundAddresses,
   showSecurity,
   testModeLabel,
-  trafficFor,
 } from './outbounds-tab-helpers';
 
 const pageSize = 20;
 const allSources = 0;
+const orders = ['original', 'trafficDesc', 'trafficAsc', 'latencyAsc', 'latencyDesc'] as const;
+type CardOrder = (typeof orders)[number];
 
 interface SubscriptionOutboundsProps {
   subscriptionOutbounds: unknown[];
@@ -38,7 +39,6 @@ interface SubscriptionOutboundsProps {
   subscriptionTestStates: Record<string, OutboundTestState>;
   testMode: OutboundTestMode;
   modeForRow?: (row: OutboundRow) => OutboundTestMode;
-  isMobile: boolean;
   onTestSubscription: (outbound: Record<string, unknown>, mode: string) => void;
 }
 
@@ -51,13 +51,13 @@ export default function SubscriptionOutbounds({
   subscriptionTestStates,
   testMode,
   modeForRow = (row) => effectiveTestMode(row, testMode),
-  isMobile,
   onTestSubscription,
 }: SubscriptionOutboundsProps) {
   const { t } = useTranslation();
   const sourceInputId = useId();
   const [sourceId, setSourceId] = useState(allSources);
   const [hideFailed, setHideFailed] = useState(false);
+  const [sortOrder, setSortOrder] = useState<CardOrder>('original');
   const [page, setPage] = useState(1);
   const health = poolState?.health;
   const sourceByTag = useMemo(
@@ -79,26 +79,57 @@ export default function SubscriptionOutbounds({
     setPage(1);
   }
   const sourceRows = useMemo(() => {
-    const items = subscriptionOutbounds as Omit<OutboundRow, 'key'>[];
+    const items = (subscriptionOutbounds as Omit<OutboundRow, 'key'>[]).map((item, key) => ({
+      ...item,
+      key,
+    }));
     return sourceId === allSources
       ? items
       : items.filter((item) => sourceByTag.get(item?.tag ?? '') === sourceId);
   }, [subscriptionOutbounds, sourceId, sourceByTag]);
-  const filtered = useMemo(() => {
-    if (!hideFailed) return sourceRows;
-    return sourceRows.filter((item) => {
-      const tag = item?.tag ?? '';
-      const check = latestOutboundCheck(subscriptionTestStates[tag], health?.[tag]);
-      return !check || ('success' in check ? check.success : check.healthy);
+  const trafficByTag = useMemo(
+    () => new Map(outboundsTraffic.map((traffic) => [traffic.tag, traffic])),
+    [outboundsTraffic],
+  );
+  const cards = useMemo(() => {
+    const filtered = [];
+    for (const row of sourceRows) {
+      const tag = row.tag ?? '';
+      const test = subscriptionTestStates[tag];
+      const probe = health?.[tag];
+      const check = latestOutboundCheck(test, probe);
+      if (hideFailed && check && !('success' in check ? check.success : check.healthy)) continue;
+      const traffic = trafficByTag.get(tag);
+      const up = traffic?.up ?? 0;
+      const down = traffic?.down ?? 0;
+      filtered.push({
+        row,
+        check,
+        up,
+        down,
+        totalTraffic: up + down,
+        delay: measuredDelay(test, probe),
+      });
+    }
+    if (sortOrder === 'original') return filtered;
+    if (sortOrder === 'trafficDesc' || sortOrder === 'trafficAsc') {
+      return filtered.sort((a, b) =>
+        sortOrder === 'trafficDesc'
+          ? b.totalTraffic - a.totalTraffic
+          : a.totalTraffic - b.totalTraffic,
+      );
+    }
+    return filtered.sort((a, b) => {
+      if (a.delay === b.delay) return 0;
+      if (a.delay == null) return 1;
+      if (b.delay == null) return -1;
+      return sortOrder === 'latencyAsc' ? a.delay - b.delay : b.delay - a.delay;
     });
-  }, [sourceRows, hideFailed, subscriptionTestStates, health]);
-  const total = filtered.length;
+  }, [sourceRows, hideFailed, subscriptionTestStates, health, trafficByTag, sortOrder]);
+  const total = cards.length;
   const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
   const start = (current - 1) * pageSize;
-  const rows = filtered
-    .slice(start, start + pageSize)
-    .map((item, i) => ({ ...item, key: start + i }));
-  if (subscriptionOutbounds.length === 0 && sourceNames.size === 0) return null;
+  const hasSources = subscriptionOutbounds.length > 0 || sourceNames.size > 0;
   const pagination = (
     <Pagination
       current={current}
@@ -112,28 +143,32 @@ export default function SubscriptionOutbounds({
     />
   );
 
-  const identityCell = (record: OutboundRow) => {
+  const identityCell = (record: OutboundRow, position: number) => {
     const source = sourceNames.get(sourceByTag.get(record.tag ?? '') ?? allSources);
     const proxy = nativeProxy(record);
-    const displayName = proxy && record.settings?.displayName;
+    const name = proxy && record.settings?.displayName;
+    const displayName = typeof name === 'string' && name ? name : record.tag;
     const provider = proxy && record.settings?.provider;
     return (
       <div className="identity-cell">
-        <Tooltip title={record.tag}>
-          <span className="tag-name">{record.tag || '—'}</span>
-        </Tooltip>
-        {typeof displayName === 'string' && displayName && displayName !== record.tag && (
-          <span className="tag-name" title={displayName}>
-            {displayName}
+        <div className="subscription-outbound-name">
+          <span className="card-num">{position}</span>
+          <span className="subscription-outbound-label" title={displayName}>
+            {displayName || '—'}
+          </span>
+        </div>
+        {record.tag && displayName !== record.tag && (
+          <span className="subscription-outbound-tag" title={record.tag}>
+            {record.tag}
           </span>
         )}
         <div className="protocol-line">
           <Tag color="green">{typeof proxy?.type === 'string' ? proxy.type : record.protocol}</Tag>
-          {sourceId === allSources && source && sourceNames.size > 1 && <Tag>{source}</Tag>}
-          {typeof provider === 'string' && provider && <Tag>{provider}</Tag>}
-          {[Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks].includes(
-            record.protocol as never,
-          ) && (
+          {sourceId === allSources && source && sourceNames.size > 1 && (
+            <Tag title={source}>{source}</Tag>
+          )}
+          {typeof provider === 'string' && provider && <Tag title={provider}>{provider}</Tag>}
+          {hasStreamTags(record) && (
             <>
               <Tag>{record.streamSettings?.network}</Tag>
               {showSecurity(record.streamSettings?.security) && (
@@ -148,37 +183,47 @@ export default function SubscriptionOutbounds({
 
   const addressCell = (record: OutboundRow) => {
     const addrs = outboundAddresses(record);
+    if (!addrs.length) return null;
     return (
       <div className="address-list">
-        {addrs.length === 0 ? (
-          <span className="empty">—</span>
-        ) : (
-          addrs.map((addr) => (
-            <Tooltip key={addr} title={addr}>
-              <span className="address-pill">{addr}</span>
-            </Tooltip>
-          ))
-        )}
+        {addrs.map((addr) => (
+          <Tooltip key={addr} title={addr}>
+            <span className="address-pill">{addr}</span>
+          </Tooltip>
+        ))}
       </div>
     );
   };
 
-  const trafficCell = (record: OutboundRow) => {
-    const tr = trafficFor(outboundsTraffic, record);
+  const trafficCell = (card: (typeof cards)[number]) => {
+    const total = SizeFormatter.sizeFormat(card.totalTraffic);
+    const label = `${t('pages.groups.totalTraffic')} ${total}`;
     return (
-      <>
-        <span className="traffic-up">↑ {SizeFormatter.sizeFormat(tr.up)}</span>
-        <span className="traffic-sep" />
-        <span className="traffic-down">↓ {SizeFormatter.sizeFormat(tr.down)}</span>
-      </>
+      <Tooltip
+        trigger={['hover', 'focus', 'click']}
+        title={
+          <>
+            <div>{label}</div>
+            <div>
+              {t('pages.groups.upload')} ↑ {SizeFormatter.sizeFormat(card.up)}
+            </div>
+            <div>
+              {t('pages.groups.download')} ↓ {SizeFormatter.sizeFormat(card.down)}
+            </div>
+          </>
+        }
+      >
+        <button type="button" className="subscription-outbound-traffic" aria-label={label}>
+          <SwapOutlined rotate={90} aria-hidden /> {total}
+        </button>
+      </Tooltip>
     );
   };
 
-  const latencyCell = (record: OutboundRow) => {
+  const latencyCell = (record: OutboundRow, check: ReturnType<typeof latestOutboundCheck>) => {
     const key = record.tag || '';
     if (isTesting(subscriptionTestStates, key))
       return <LoadingOutlined aria-label={t('loading')} />;
-    const check = latestOutboundCheck(subscriptionTestStates[key], health?.[key]);
     if (!check) return <span className="empty">—</span>;
     if ('success' in check) return <TestResultPopover result={check} />;
     return (
@@ -200,7 +245,7 @@ export default function SubscriptionOutbounds({
           aria-label={t('check')}
           type="primary"
           shape="circle"
-          size={isMobile ? 'small' : undefined}
+          size="small"
           loading={isTesting(subscriptionTestStates, key)}
           disabled={!record.tag || isUntestable(record) || isTesting(subscriptionTestStates, key)}
           icon={<ThunderboltOutlined aria-hidden />}
@@ -212,134 +257,92 @@ export default function SubscriptionOutbounds({
 
   const header = (
     <div className="subscription-outbounds-head">
-      <div className="subscription-outbounds-title">
+      <h3 className="subscription-outbounds-title" id={`${sourceInputId}-title`}>
         {t('pages.xray.outboundSub.fromSubsTitle')}
-      </div>
+      </h3>
       <div className="subscription-outbounds-desc">{t('pages.xray.outboundSub.fromSubsDesc')}</div>
-      <div className="subscription-outbounds-filters">
-        <label htmlFor={sourceInputId}>{t('pages.xray.outboundSub.filterSource')}</label>
-        <Select
-          id={sourceInputId}
-          value={sourceId}
-          showSearch={{ optionFilterProp: 'label' }}
-          options={[
-            { value: allSources, label: t('pages.xray.outboundSub.allSources') },
-            ...Array.from(sourceNames, ([value, label]) => ({ value, label })),
-          ]}
-          onChange={(id) => {
-            setSourceId(id);
-            setPage(1);
-          }}
-        />
-        <Checkbox
-          checked={hideFailed}
-          onChange={(e) => {
-            setHideFailed(e.target.checked);
-            setPage(1);
-          }}
-        >
-          {t('pages.xray.outboundSub.hideFailed')}
-        </Checkbox>
-        <span>
-          {t('menu.nodes')} {total} / {sourceRows.length}
-        </span>
-      </div>
+      {hasSources && (
+        <div className="subscription-outbounds-filters">
+          <div className="subscription-outbounds-source">
+            <label htmlFor={sourceInputId}>{t('pages.xray.outboundSub.filterSource')}</label>
+            <Select
+              id={sourceInputId}
+              value={sourceId}
+              showSearch={{ optionFilterProp: 'label' }}
+              options={[
+                { value: allSources, label: t('pages.xray.outboundSub.allSources') },
+                ...Array.from(sourceNames, ([value, label]) => ({ value, label })),
+              ]}
+              onChange={(id) => {
+                setSourceId(id);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="outbound-card-sort">
+            <label htmlFor={`${sourceInputId}-sort`}>{t('sort')}</label>
+            <Select<CardOrder>
+              id={`${sourceInputId}-sort`}
+              value={sortOrder}
+              options={orders.map((order) => ({
+                value: order,
+                label: t(`pages.xray.cardOrder.${order}`),
+              }))}
+              onChange={(order) => {
+                setSortOrder(order);
+                setPage(1);
+              }}
+            />
+          </div>
+          <Checkbox
+            checked={hideFailed}
+            onChange={(e) => {
+              setHideFailed(e.target.checked);
+              setPage(1);
+            }}
+          >
+            {t('pages.xray.outboundSub.hideFailed')}
+          </Checkbox>
+          <span>
+            {t('menu.nodes')} {total} / {sourceRows.length}
+          </span>
+        </div>
+      )}
     </div>
   );
   const empty = (
     <Empty
       image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={t('pages.xray.outboundSub.noMatchingNodes')}
+      description={hasSources ? t('pages.xray.outboundSub.noMatchingNodes') : t('noData')}
     />
   );
 
-  if (isMobile) {
-    return (
-      <div className="subscription-outbounds" style={{ marginTop: 16 }}>
-        {header}
-        {rows.length === 0 && empty}
-        {rows.map((record) => (
-          <div key={record.tag || record.key} className="outbound-card">
-            <div className="card-head">
-              <div className="card-identity">
-                <span className="card-num">{record.key + 1}</span>
-                {identityCell(record)}
-              </div>
-              {testButton(record)}
-            </div>
-            {outboundAddresses(record).length > 0 && addressCell(record)}
-            {record.tag && upstreamSelect?.(record.tag)}
-            <div className="card-foot">
-              {trafficCell(record)}
-              <span className="card-test">{latencyCell(record)}</span>
-            </div>
-          </div>
-        ))}
-        {pagination}
-      </div>
-    );
-  }
-
-  const columns: ColumnsType<OutboundRow> = [
-    {
-      title: '#',
-      key: 'num',
-      align: 'center',
-      width: 60,
-      render: (_v, record) => <span className="row-index">{record.key + 1}</span>,
-    },
-    {
-      title: t('pages.xray.outbound.tag'),
-      key: 'identity',
-      align: 'left',
-      render: (_v, record) => identityCell(record),
-    },
-    {
-      title: t('pages.inbounds.address'),
-      key: 'address',
-      align: 'left',
-      render: (_v, record) => addressCell(record),
-    },
-    {
-      title: t('pages.inbounds.form.dialerProxy'),
-      key: 'upstream',
-      render: (_v, record) => record.tag && upstreamSelect?.(record.tag),
-    },
-    {
-      title: t('pages.inbounds.traffic'),
-      key: 'traffic',
-      align: 'left',
-      width: 200,
-      render: (_v, record) => trafficCell(record),
-    },
-    {
-      title: t('pages.nodes.latency'),
-      key: 'testResult',
-      align: 'left',
-      width: 140,
-      render: (_v, record) => latencyCell(record),
-    },
-    {
-      title: t('check'),
-      key: 'test',
-      align: 'center',
-      width: 80,
-      render: (_v, record) => testButton(record),
-    },
-  ];
-
   return (
-    <div className="subscription-outbounds" style={{ marginTop: 16 }}>
+    <section className="subscription-outbounds" aria-labelledby={`${sourceInputId}-title`}>
       {header}
-      <Table
-        columns={columns}
-        dataSource={rows}
-        rowKey={(r) => r.tag || r.key}
-        locale={{ emptyText: empty }}
-        pagination={false}
-        size="small"
-      />
+      {total === 0 ? (
+        empty
+      ) : (
+        <ul className="subscription-outbound-grid">
+          {cards.slice(start, start + pageSize).map((card, i) => (
+            <li key={card.row.tag || card.row.key} className="subscription-outbound-card">
+              {identityCell(card.row, start + i + 1)}
+              {addressCell(card.row)}
+              <div className="subscription-outbound-controls">
+                {card.row.tag && upstreamSelect?.(card.row.tag)}
+                <div className="subscription-outbound-stats">
+                  {trafficCell(card)}
+                  <span className="subscription-outbound-probe">
+                    {latencyCell(card.row, card.check)}
+                    {testButton(card.row)}
+                  </span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {pagination}
-    </div>
+    </section>
   );
 }

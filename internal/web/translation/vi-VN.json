@@ -2271,6 +2271,13 @@
         "nameError": "Nhập tên có độ dài tối đa 256 byte theo UTF-8.",
         "intervalError": "Nhập số giây nguyên, ít nhất là 5."
       },
+      "cardOrder": {
+        "original": "Thứ tự ban đầu",
+        "trafficDesc": "Lưu lượng cao nhất",
+        "trafficAsc": "Lưu lượng thấp nhất",
+        "latencyAsc": "Độ trễ thấp nhất",
+        "latencyDesc": "Độ trễ cao nhất"
+      },
       "outboundSub": {
         "manage": "Đăng ký",
         "title": "Đăng ký Outbound",

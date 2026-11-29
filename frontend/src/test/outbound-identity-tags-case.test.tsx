@@ -50,7 +50,7 @@ describe('OutboundsTab row for a case-variant protocol id', () => {
   it('renders the stream tags and the address of a "VMess" row', () => {
     renderTab(settingsWithCapitalisedProtocol());
 
-    const row = document.querySelector('.ant-table-tbody tr.ant-table-row');
+    const row = document.querySelector('.manual-outbound-grid .outbound-card');
     const tags = Array.from(row?.querySelectorAll('.protocol-line .ant-tag') ?? []).map(
       (el) => el.textContent,
     );

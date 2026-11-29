@@ -2392,6 +2392,13 @@
         "nameError": "Zadajte názov s dĺžkou najviac 256 bajtov v UTF-8.",
         "intervalError": "Zadajte celý počet sekúnd, najmenej 5."
       },
+      "cardOrder": {
+        "original": "Pôvodné poradie",
+        "trafficDesc": "Najväčší prenos",
+        "trafficAsc": "Najmenší prenos",
+        "latencyAsc": "Najnižšia latencia",
+        "latencyDesc": "Najvyššia latencia"
+      },
       "outboundSub": {
         "manage": "Odbery konfigurácií",
         "title": "Odbery výstupov",
