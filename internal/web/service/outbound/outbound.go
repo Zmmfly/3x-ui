@@ -113,6 +113,7 @@ type TestOutboundResult struct {
 	Delay   int64  `json:"delay"`
 	Error   string `json:"error,omitempty"`
 	Mode    string `json:"mode,omitempty"`
+	Busy    bool   `json:"busy,omitempty"` // No probe ran. The caller can retry this item.
 
 	// HTTP-mode extras. Any HTTP response counts as reachable; HTTPStatus
 	// records what the test URL answered. ConnectMs is the dial to the local
@@ -261,6 +262,14 @@ func outboundTransportIsUDP(ob map[string]any) bool {
 		}
 	}
 	return false
+}
+
+// DialerProxyTag returns the native Xray outbound used to reach this proxy.
+func DialerProxyTag(node map[string]any) string {
+	stream, _ := node["streamSettings"].(map[string]any)
+	sockopt, _ := stream["sockopt"].(map[string]any)
+	parent, _ := sockopt["dialerProxy"].(string)
+	return parent
 }
 
 // masqueDialsHTTP3 mirrors the core's MASQUE client, which falls back to HTTP/2 over

@@ -2782,7 +2782,7 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/xray/testOutbound',
         summary:
-          'Test an outbound configuration. Sends the outbound JSON (required), optionally all outbounds (to resolve sockopt.dialerProxy dependencies), and a mode flag.',
+          'Test an outbound configuration. Sends the outbound JSON (required), optionally all outbounds (to resolve sockopt.dialerProxy dependencies), and a mode flag. Retry a result with busy=true to obtain a measurement.',
         params: [
           {
             name: 'outbound',
@@ -2808,7 +2808,7 @@ export const sections: readonly Section[] = [
             name: 'mode',
             in: 'body (form)',
             type: 'string',
-            desc: '"tcp" for a fast dial-only probe (parallel-safe), "real" for a real-delay probe whose delay is the full request time including tunnel establishment. Default/empty uses a full HTTP probe reporting the warm per-request round-trip. Both HTTP variants run through a temp xray instance.',
+            desc: '"tcp" dials the endpoint directly for standalone TCP outbounds. Chained, native Clash and UDP outbounds use an HTTP probe through their configured path. "real" measures the full request including tunnel establishment. Default/empty reports the warm HTTP round-trip.',
             optional: true,
           },
         ],
@@ -2818,7 +2818,7 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/xray/testOutbounds',
         summary:
-          'Test a batch of outbounds (max 50) through one shared temp xray instance. Returns an array of results in input order, each with the outbound tag, delay, HTTP status and a connect/TLS/TTFB timing breakdown.',
+          'Test a batch of outbounds (max 50) through one shared temp xray instance. Returns an array of results in input order, each with the outbound tag, delay, HTTP status and a connect/TLS/TTFB timing breakdown. Resubmit items with busy=true to obtain their measurements.',
         params: [
           {
             name: 'outbounds',
@@ -2844,7 +2844,7 @@ export const sections: readonly Section[] = [
             name: 'mode',
             in: 'body (form)',
             type: 'string',
-            desc: '"tcp" for fast dial-only probes (UDP-transport outbounds are still probed over HTTP), "real" for real-delay probes whose delay is the full request time including tunnel establishment. Default/empty routes an HTTP request through each outbound and reports the warm per-request round-trip.',
+            desc: '"tcp" uses fast dial-only probes for standalone TCP outbounds. Chained, native Clash and UDP outbounds use HTTP. "real" measures the full request including tunnel establishment. Default/empty routes an HTTP request through each outbound and reports the warm round-trip.',
             optional: true,
           },
         ],

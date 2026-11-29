@@ -78,6 +78,7 @@ export const OutboundTestResultSchema = z
   .object({
     tag: z.string().optional(),
     success: z.boolean(),
+    busy: z.boolean().optional(),
     delay: z.number().optional(),
     error: z.string().optional(),
     mode: z.string().optional(),

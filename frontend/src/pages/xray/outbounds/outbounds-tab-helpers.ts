@@ -2,12 +2,8 @@ import type { TFunction } from 'i18next';
 import type { PoolState } from '@/schemas/outboundPool';
 
 import { isOutboundProtocol, OutboundProtocols as Protocols } from '@/schemas/primitives';
-import { requiresHttpProbe } from '@/hooks/useXraySetting';
-import type {
-  OutboundTestMode,
-  OutboundTestState,
-  OutboundTrafficRow,
-} from '@/hooks/useXraySetting';
+export { effectiveTestMode } from '@/hooks/useXraySetting';
+import type { OutboundTestState, OutboundTrafficRow } from '@/hooks/useXraySetting';
 
 import type { OutboundRow } from './outbounds-tab-types';
 
@@ -101,10 +97,6 @@ export function isUntestable(o: OutboundRow): boolean {
 
 export function showSecurity(security?: string): boolean {
   return security === 'tls' || security === 'reality';
-}
-
-export function effectiveTestMode(o: unknown, mode: OutboundTestMode): OutboundTestMode {
-  return mode === 'tcp' && requiresHttpProbe(o) ? 'http' : mode;
 }
 
 export function testModeLabel(mode: string, t: TFunction): string {

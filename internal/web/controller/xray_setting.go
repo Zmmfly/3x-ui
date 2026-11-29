@@ -354,7 +354,7 @@ func (a *XraySettingController) testOutbound(c *gin.Context) {
 		return
 	}
 
-	result, err := a.OutboundService.TestOutbound(outboundJSON, testURL, allOutboundsJSON, mode, a.panelDNS())
+	result, err := a.OutboundService.TestOutboundContext(c.Request.Context(), outboundJSON, testURL, allOutboundsJSON, mode, a.panelDNS())
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -399,7 +399,7 @@ func (a *XraySettingController) testOutbounds(c *gin.Context) {
 		return
 	}
 
-	results, err := a.OutboundService.TestOutbounds(outboundsJSON, testURL, allOutboundsJSON, mode, a.panelDNS())
+	results, err := a.OutboundService.TestOutboundsContext(c.Request.Context(), outboundsJSON, testURL, allOutboundsJSON, mode, a.panelDNS())
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return

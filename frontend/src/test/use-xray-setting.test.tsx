@@ -75,6 +75,35 @@ describe('useXraySetting', () => {
     expect(loaded.dns.servers[0].id).toBe('cf');
   });
 
+  it('stops waiting for a busy probe when the page is closed', async () => {
+    let tries = 0;
+    vi.spyOn(HttpUtil, 'post').mockImplementation(async (url, _data, options) => {
+      if (url === '/panel/api/xray/') return new Msg(true, '', JSON.stringify(xrayPayload()));
+      if (++tries > 1) {
+        const signal = options?.signal;
+        if (!signal) throw new Error('missing probe signal');
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      }
+      return new Msg(true, '', [{ success: false, busy: true }]);
+    });
+    const queryClient = makeTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result, unmount } = renderHook(() => useXraySetting(), { wrapper });
+    await waitFor(() => expect(result.current.fetched).toBe(true));
+    let probe: Promise<unknown>;
+    act(() => {
+      probe = result.current.testOutbound(0, { tag: 'edge', protocol: 'socks' }, 'http');
+    });
+    await waitFor(() => expect(tries).toBe(2));
+    unmount();
+    await expect(probe!).resolves.toBeNull();
+    expect(tries).toBe(2);
+  });
+
   it('keeps the outbound test URL input empty when it is cleared', async () => {
     const payload = xrayPayload({ outboundTestUrl: 'https://www.google.com/generate_204' });
     vi.spyOn(HttpUtil, 'post').mockImplementation(async (url) => {
@@ -92,6 +121,79 @@ describe('useXraySetting', () => {
 
     expect(result.current.outboundTestUrl).toBe('');
     expect(result.current.saveDisabled).toBe(true);
+  });
+
+  it('batches chained TCP-mode nodes in the HTTP queue and retries only untested nodes', async () => {
+    const payload = xrayPayload({
+      xraySetting: {
+        outbounds: [
+          { protocol: 'socks', tag: 'plain' },
+          { protocol: 'socks', tag: 'managed' },
+          {
+            protocol: 'socks',
+            tag: 'legacy',
+            streamSettings: { sockopt: { dialerProxy: 'plain' } },
+          },
+        ],
+        xuiOutboundChains: { 'out:managed': 'out:plain', 'sub:1:node': 'out:plain' },
+      },
+      subscriptionOutbounds: [
+        { protocol: 'socks', tag: 'sub-chain' },
+        { protocol: 'mihomo', tag: 'clash' },
+      ],
+      subscriptionOutboundRefs: { 'sub-chain': 'sub:1:node' },
+    });
+    const batches: string[][] = [];
+    const tcp: string[] = [];
+    let active = 0;
+    let peak = 0;
+    vi.spyOn(HttpUtil, 'post').mockImplementation(async (url, data) => {
+      if (url === '/panel/api/xray/') return new Msg(true, '', JSON.stringify(payload));
+      const body = data as { outbounds: string; mode: string; useRuntime?: boolean };
+      const tags = (JSON.parse(body.outbounds) as { tag: string }[]).map((o) => o.tag);
+      if (body.mode === 'tcp') {
+        tcp.push(...tags);
+        return new Msg(
+          true,
+          '',
+          tags.map((tag) => ({ tag, success: true, mode: 'tcp' })),
+        );
+      }
+      expect(body.useRuntime).toBe(true);
+      batches.push(tags);
+      const first = batches.length === 1;
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      --active;
+      return new Msg(
+        true,
+        '',
+        tags.map((tag) => {
+          if (first && tag === 'managed') return { tag, success: false, busy: true };
+          if (tag === 'legacy')
+            return { tag, success: false, error: 'connection refused', mode: 'http' };
+          return { tag, success: true, delay: 9, mode: 'http' };
+        }),
+      );
+    });
+    const queryClient = makeTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useXraySetting(), { wrapper });
+    await waitFor(() => expect(result.current.fetched).toBe(true));
+    await act(async () => {
+      await Promise.all([
+        result.current.testAllOutbounds('tcp'),
+        result.current.testAllOutbounds('tcp'),
+      ]);
+    });
+    expect(tcp).toEqual(['plain']);
+    expect(batches).toEqual([['managed', 'legacy'], ['managed'], ['sub-chain', 'clash']]);
+    expect(peak).toBe(1);
+    expect(result.current.outboundTestStates[1].result).toMatchObject({ success: true, delay: 9 });
+    expect(result.current.outboundTestStates[2].result?.error).toBe('connection refused');
+    expect(result.current.subscriptionTestStates['sub-chain'].result?.success).toBe(true);
   });
 
   // The core lowercases a protocol id and a transport name before resolving
@@ -115,6 +217,12 @@ describe('useXraySetting', () => {
       'http',
     ],
     ['probes a plain vless outbound over TCP', { protocol: 'vless', tag: 'plain' }, 'tcp'],
+    ['probes default MASQUE over HTTP', { protocol: 'masque', tag: 'quic' }, 'http'],
+    [
+      'keeps h2-only MASQUE on TCP',
+      { protocol: 'masque', tag: 'h2', streamSettings: { tlsSettings: { alpn: ['h2'] } } },
+      'tcp',
+    ],
   ])('%s', async (_name, outbound, want) => {
     const bodies: Array<Record<string, unknown>> = [];
     vi.spyOn(HttpUtil, 'post').mockImplementation(async (url, data) => {

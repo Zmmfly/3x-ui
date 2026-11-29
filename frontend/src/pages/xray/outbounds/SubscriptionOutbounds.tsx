@@ -37,6 +37,7 @@ interface SubscriptionOutboundsProps {
   outboundsTraffic: OutboundTrafficRow[];
   subscriptionTestStates: Record<string, OutboundTestState>;
   testMode: OutboundTestMode;
+  modeForRow?: (row: OutboundRow) => OutboundTestMode;
   isMobile: boolean;
   onTestSubscription: (outbound: Record<string, unknown>, mode: string) => void;
 }
@@ -49,6 +50,7 @@ export default function SubscriptionOutbounds({
   outboundsTraffic,
   subscriptionTestStates,
   testMode,
+  modeForRow = (row) => effectiveTestMode(row, testMode),
   isMobile,
   onTestSubscription,
 }: SubscriptionOutboundsProps) {
@@ -193,7 +195,7 @@ export default function SubscriptionOutbounds({
   const testButton = (record: OutboundRow) => {
     const key = record.tag || '';
     return (
-      <Tooltip title={`${t('check')} (${testModeLabel(effectiveTestMode(record, testMode), t)})`}>
+      <Tooltip title={`${t('check')} (${testModeLabel(modeForRow(record), t)})`}>
         <Button
           aria-label={t('check')}
           type="primary"

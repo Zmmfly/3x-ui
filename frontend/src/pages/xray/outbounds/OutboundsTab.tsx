@@ -60,7 +60,12 @@ import type {
 import './OutboundsTab.css';
 
 import type { OutboundRow } from './outbounds-tab-types';
-import { measuredDelay, nativeProxy, originalOutboundIndex } from './outbounds-tab-helpers';
+import {
+  effectiveTestMode,
+  measuredDelay,
+  nativeProxy,
+  originalOutboundIndex,
+} from './outbounds-tab-helpers';
 import { useOutboundColumns } from './useOutboundColumns';
 import OutboundCardList from './OutboundCardList';
 import SubscriptionOutbounds from './SubscriptionOutbounds';
@@ -619,8 +624,14 @@ export default function OutboundsTab({
     [templateSettings, subscriptionOutboundRefs, choices, mutate],
   );
 
+  const modeForRow = useCallback(
+    (row: OutboundRow) =>
+      effectiveTestMode(row, testMode, templateSettings, subscriptionOutboundRefs),
+    [testMode, templateSettings, subscriptionOutboundRefs],
+  );
   const columns = useOutboundColumns({
     renderUpstream: renderManualUpstream,
+    modeForRow,
     testMode,
     rows,
     outboundsTraffic,
@@ -716,6 +727,7 @@ export default function OutboundsTab({
               <Button
                 type="primary"
                 loading={testingAll}
+                aria-label={t('pages.xray.outbound.testAll')}
                 icon={<PlayCircleOutlined aria-hidden />}
                 onClick={() => onTestAll(testMode)}
               >
@@ -811,6 +823,7 @@ export default function OutboundsTab({
           </Form.Item>
         ))}
         <SubscriptionOutbounds
+          modeForRow={modeForRow}
           subscriptionOutbounds={subscriptionOutbounds ?? []}
           poolState={poolState}
           upstreamSelect={(tag) => (

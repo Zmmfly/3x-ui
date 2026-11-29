@@ -24,6 +24,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/mihomo"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"golang.org/x/sync/semaphore"
 )
 
 // HTTP-mode probing works by spinning up ONE temporary xray instance per
@@ -53,6 +54,8 @@ const (
 	// batchPortsReadyTimeout bounds the wait for the temp instance to open
 	// its test inbounds.
 	batchPortsReadyTimeout = 10 * time.Second
+	// Leave time for the actual probe within the panel's HTTP write deadline.
+	manualProbeQueueWait = 2 * time.Second
 	// MaxProbeBatchSize caps one temporary Xray instance and one API request.
 	MaxProbeBatchSize = 50
 	// tcpBatchConcurrency caps parallel TCP-mode items in a batch (each item
@@ -70,7 +73,7 @@ const (
 // httpTestSemaphore serialises HTTP-mode batches (each spawns a temp xray
 // instance, which is too expensive to run in parallel). TCP-mode probes are
 // dial-only and don't need the semaphore.
-var httpTestSemaphore sync.Mutex
+var httpTestSemaphore = semaphore.NewWeighted(1)
 
 // ErrProbeBusy lets a scheduled probe retry without counting a missed sample as a failure.
 var ErrProbeBusy = errors.New("another outbound test is already running")
@@ -139,11 +142,15 @@ func probeDNS(panelDNS json_util.RawMessage) json_util.RawMessage {
 // through a temp xray instance (UDP-transport outbounds are always forced to
 // the HTTP probe — a raw dial can't measure them).
 func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) (*TestOutboundResult, error) {
+	return s.TestOutboundContext(context.Background(), outboundJSON, testURL, allOutboundsJSON, mode, panelDNS)
+}
+
+func (s *OutboundService) TestOutboundContext(ctx context.Context, outboundJSON string, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) (*TestOutboundResult, error) {
 	var ob map[string]any
 	if err := json.Unmarshal([]byte(outboundJSON), &ob); err != nil {
 		return &TestOutboundResult{Mode: probeModeLabel(mode), Success: false, Error: fmt.Sprintf("Invalid outbound JSON: %v", err)}, nil
 	}
-	results, err := s.testOutboundsParsed(context.Background(), []map[string]any{ob}, testURL, allOutboundsJSON, mode, panelDNS, false)
+	results, err := s.testOutboundsParsed(ctx, []map[string]any{ob}, testURL, allOutboundsJSON, mode, panelDNS, false)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +162,11 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 // supplies the config context (sockopt.dialerProxy chains); testURL falls
 // back to the default probe URL when empty.
 func (s *OutboundService) TestOutbounds(outboundsJSON string, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) ([]*TestOutboundResult, error) {
-	return s.testOutbounds(context.Background(), outboundsJSON, testURL, allOutboundsJSON, mode, panelDNS, false)
+	return s.TestOutboundsContext(context.Background(), outboundsJSON, testURL, allOutboundsJSON, mode, panelDNS)
+}
+
+func (s *OutboundService) TestOutboundsContext(ctx context.Context, outboundsJSON string, testURL string, allOutboundsJSON string, mode string, panelDNS json_util.RawMessage) ([]*TestOutboundResult, error) {
+	return s.testOutbounds(ctx, outboundsJSON, testURL, allOutboundsJSON, mode, panelDNS, false)
 }
 
 // ProbePoolOutbounds measures configured nodes through the same SOCKS routes as
@@ -225,7 +236,7 @@ func (s *OutboundService) testOutboundsParsed(ctx context.Context, items []map[s
 				continue
 			}
 		}
-		if mode == "tcp" && !native && !outboundTransportIsUDP(ob) {
+		if mode == "tcp" && !native && DialerProxyTag(ob) == "" && !outboundTransportIsUDP(ob) {
 			tcpLane = append(tcpLane, tcpEntry{idx: i, ob: ob})
 			continue
 		}
@@ -300,19 +311,36 @@ func (s *OutboundService) testOutboundsParsed(ctx context.Context, items []map[s
 		probe.url = defaultTestURL
 	}
 
-	if !httpTestSemaphore.TryLock() {
-		if pool {
+	if pool {
+		if !httpTestSemaphore.TryAcquire(1) {
 			return nil, ErrProbeBusy
 		}
-		failAll("Another outbound test is already running, please wait")
-		return results, nil
+	} else {
+		// A queued manual request takes the next turn before the pool can start
+		// another batch. If this turn takes longer, the UI resubmits pending items.
+		wait, cancel := context.WithTimeout(ctx, manualProbeQueueWait)
+		err := httpTestSemaphore.Acquire(wait, 1)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			for _, item := range httpItems {
+				item.result.Busy = true
+				item.result.Error = "Another outbound test is already running, please wait"
+			}
+			return results, nil
+		}
 	}
-	defer httpTestSemaphore.Unlock()
+	defer httpTestSemaphore.Release(1)
 
 	dns := probeDNS(panelDNS)
 	retryPerItem, err := runHTTPProbeBatch(ctx, httpItems, allOutbounds, probe, dns)
 	if err == nil {
 		return results, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	if pool {
 		// Scheduled batches use the running core's validated configuration.
@@ -328,6 +356,9 @@ func (s *OutboundService) testOutboundsParsed(ctx context.Context, items []map[s
 	// instance so the broken outbound reports xray's real error and the
 	// rest still get tested. Serial: the poisoned case fails fast (~1s).
 	for _, it := range httpItems {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if _, ferr := runHTTPProbeBatch(ctx, []*httpBatchItem{it}, allOutbounds, probe, dns); ferr != nil {
 			it.result.Success = false
 			it.result.Error = ferr.Error()

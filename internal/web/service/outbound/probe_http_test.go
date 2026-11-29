@@ -345,16 +345,70 @@ func TestTestOutboundsSemaphoreBusy(t *testing.T) {
 		return nil
 	})
 
-	httpTestSemaphore.Lock()
-	defer httpTestSemaphore.Unlock()
+	if !httpTestSemaphore.TryAcquire(1) {
+		t.Fatal("probe runner occupied before test")
+	}
+	defer httpTestSemaphore.Release(1)
 
 	batch := mustJSON(t, []any{map[string]any{"tag": "a", "protocol": "socks"}})
 	results, err := (&OutboundService{}).TestOutbounds(batch, "", "", "http", nil)
 	if err != nil {
 		t.Fatalf("TestOutbounds: %v", err)
 	}
-	if results[0].Success || results[0].Error != "Another outbound test is already running, please wait" {
+	if results[0].Success || !results[0].Busy || results[0].Error != "Another outbound test is already running, please wait" {
 		t.Errorf("result = %+v, want busy error", results[0])
+	}
+}
+
+func TestManualChainProbeWaitsForPool(t *testing.T) {
+	withStubProcess(t, func(cfg *xray.Config, _ string) batchProcess { return &stubProcess{cfg: cfg, serveSocks: true} })
+	withEgressTraceProbe(t, func(*url.URL) *TestEgressResult { return nil })
+	started := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("pool") {
+			select {
+			case <-started:
+			default:
+				close(started)
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	var tester OutboundService
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const nodes = `[{"tag":"socks-child","protocol":"socks","streamSettings":{"sockopt":{"dialerProxy":"parent"}}}]`
+	poolDone := make(chan error, 1)
+	go func() {
+		_, err := tester.ProbePoolOutbounds(ctx, nodes, srv.URL+"/cdn-cgi/trace?pool", "", nil)
+		poolDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pool probe did not start")
+	}
+	// A disconnected request must leave the queue without starting a probe.
+	short, stop := context.WithTimeout(ctx, 30*time.Millisecond)
+	_, err := tester.TestOutboundsContext(short, nodes, srv.URL, "", "tcp", nil)
+	stop()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("cancelled manual probe: %v", err)
+	}
+	time.AfterFunc(40*time.Millisecond, func() { close(release) })
+	results, err := tester.TestOutboundsContext(ctx, nodes, srv.URL+"/cdn-cgi/trace", "", "tcp", nil)
+	if err != nil || len(results) != 1 || !results[0].Success || results[0].Busy || results[0].Mode != "http" {
+		t.Fatalf("chained probe after pool: results=%+v, err=%v", results, err)
+	}
+	if err := <-poolDone; err != nil {
+		t.Fatalf("pool probe: %v", err)
 	}
 }
 

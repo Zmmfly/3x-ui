@@ -43,9 +43,11 @@ func TestPoolProbePairsRegionWithObservedAddress(t *testing.T) {
 func TestPoolProbeDefersBusyAndCancelledSamples(t *testing.T) {
 	const node = `[{"tag":"edge","protocol":"socks","settings":{}}]`
 	var tester OutboundService
-	httpTestSemaphore.Lock()
+	if !httpTestSemaphore.TryAcquire(1) {
+		t.Fatal("probe runner occupied before test")
+	}
 	results, err := tester.ProbePoolOutbounds(t.Context(), node, "http://127.0.0.1", "", nil)
-	httpTestSemaphore.Unlock()
+	httpTestSemaphore.Release(1)
 	if !errors.Is(err, ErrProbeBusy) || len(results) > 0 {
 		t.Fatalf("busy runner returned results=%+v, err=%v", results, err)
 	}

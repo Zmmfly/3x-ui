@@ -13,6 +13,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service/outbound"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"gorm.io/gorm"
@@ -88,13 +89,6 @@ func validOutboundRef(ref string) bool {
 	return err == nil
 }
 
-func nativeDialerTag(node map[string]any) string {
-	stream, _ := node["streamSettings"].(map[string]any)
-	sockopt, _ := stream["sockopt"].(map[string]any)
-	parent, _ := sockopt["dialerProxy"].(string)
-	return parent
-}
-
 func decodeChainNodes(raw []byte) ([]map[string]any, error) {
 	var nodes []map[string]any
 	if len(raw) == 0 {
@@ -136,7 +130,7 @@ func outboundChainEdges(nodes []map[string]any, chains, subs map[string]string, 
 			continue
 		}
 		child := outboundRef(tag, subs)
-		if parent := nativeDialerTag(node); parent != "" {
+		if parent := outbound.DialerProxyTag(node); parent != "" {
 			edges[child] = []string{outboundRef(parent, subs)}
 		}
 		if node["protocol"] != "mihomo" {

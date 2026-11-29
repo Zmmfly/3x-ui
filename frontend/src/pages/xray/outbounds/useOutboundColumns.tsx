@@ -29,7 +29,6 @@ import type { OutboundRow } from './outbounds-tab-types';
 import CountryPill from './CountryPill';
 import TestResultPopover from './TestResultPopover';
 import {
-  effectiveTestMode,
   countryFlag,
   countryName,
   isTesting,
@@ -43,6 +42,7 @@ import {
 
 interface OutboundColumnsParams {
   renderUpstream: (row: OutboundRow) => ReactNode;
+  modeForRow: (row: OutboundRow) => OutboundTestMode;
   testMode: OutboundTestMode;
   rows: OutboundRow[];
   outboundsTraffic: OutboundTrafficRow[];
@@ -58,6 +58,7 @@ interface OutboundColumnsParams {
 
 export function useOutboundColumns({
   renderUpstream,
+  modeForRow,
   testMode,
   rows,
   outboundsTraffic,
@@ -339,9 +340,7 @@ export function useOutboundColumns({
         align: 'center',
         width: 80,
         render: (_v, record) => (
-          <Tooltip
-            title={`${t('check')} (${testModeLabel(effectiveTestMode(record, testMode), t)})`}
-          >
+          <Tooltip title={`${t('check')} (${testModeLabel(modeForRow(record), t)})`}>
             <Button
               type="primary"
               shape="circle"
@@ -360,6 +359,7 @@ export function useOutboundColumns({
       t,
       i18n.language,
       testMode,
+      modeForRow,
       rows,
       outboundTestStates,
       outboundsTraffic,
