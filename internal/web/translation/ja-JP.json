@@ -2170,6 +2170,14 @@
         "balancerTag": "バランサータグ",
         "balancerTagTooltip": "設定済みのロードバランサーの1つを通じてトラフィックをルーティング"
       },
+      "socksBatch": {
+        "title": "SOCKS を一括追加",
+        "links": "SOCKS リンク（1 行に 1 件）",
+        "template": "タグのテンプレート",
+        "invalidTemplate": "一覧の変数を使ってタグのテンプレートを入力してください。",
+        "lineError": "{line} 行目 · {reason}",
+        "preview": "タグのプレビュー（{count} 件）"
+      },
       "outboundForm": {
         "tagDuplicate": "このタグは他のアウトバウンドで使用されています",
         "socks5Link": "SOCKS5 / SOCKS5H リンク",

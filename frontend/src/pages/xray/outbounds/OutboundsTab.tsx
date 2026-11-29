@@ -47,6 +47,7 @@ import PromptModal from '@/components/feedback/PromptModal';
 import TextModal from '@/components/feedback/TextModal';
 
 import OutboundFormModal from './OutboundFormModal';
+import SocksBatchModal from './SocksBatchModal';
 import { propagateOutboundTagRename } from '../basics/helpers';
 import { planOutboundDeletion, applyOutboundDeletion } from '../reference-cleanup';
 import DeletionImpactList from '../DeletionImpactList';
@@ -154,6 +155,7 @@ export default function OutboundsTab({
   const [messageApi, messageContextHolder] = message.useMessage();
   const [testMode, setTestMode] = useState<OutboundTestMode>('tcp');
   const [modalOpen, setModalOpen] = useState(false);
+  const [socksBatchOpen, setSocksBatchOpen] = useState(false);
   const [editingOutbound, setEditingOutbound] = useState<Record<string, unknown> | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingUpstream, setEditingUpstream] = useState<string>();
@@ -251,6 +253,16 @@ export default function OutboundsTab({
     i18n.language,
   ]);
 
+  const batchTags = useMemo(
+    () =>
+      new Set([
+        ...outbounds.flatMap(({ tag }) => (tag ? [tag] : [])),
+        ...Array.from(choices.values(), (option) => option.tag),
+        ...Object.keys(subscriptionOutboundRefs ?? {}),
+      ]),
+    [outbounds, choices, subscriptionOutboundRefs],
+  );
+
   const mutate = useCallback(
     (mutator: (next: XraySettingsValue) => void) => {
       setTemplateSettings((prev) => {
@@ -292,14 +304,21 @@ export default function OutboundsTab({
     );
     setModalOpen(true);
   }
-  function onConfirm(outbound: Record<string, unknown>, parent?: string) {
+  function addManualOutbounds(nodes: Record<string, unknown>[], parent?: string) {
     mutate((tt) => {
       if (!Array.isArray(tt.outbounds)) tt.outbounds = [];
-      const newTag = typeof outbound.tag === 'string' ? outbound.tag : '';
-      if (editingIndex == null) {
-        if (!newTag) return;
-        tt.outbounds.push(setManualUpstream(tt, outbound, parent, subscriptionOutboundRefs));
-      } else {
+      for (const node of nodes) {
+        tt.outbounds.push(setManualUpstream(tt, node, parent, subscriptionOutboundRefs));
+      }
+    });
+  }
+  function onConfirm(outbound: Record<string, unknown>, parent?: string) {
+    const newTag = typeof outbound.tag === 'string' ? outbound.tag : '';
+    if (editingIndex == null) {
+      if (newTag) addManualOutbounds([outbound], parent);
+    } else {
+      mutate((tt) => {
+        if (!Array.isArray(tt.outbounds)) tt.outbounds = [];
         const oldTag = tt.outbounds[editingIndex]?.tag;
         if (oldTag && newTag && oldTag !== newTag) {
           propagateOutboundTagRename(tt, oldTag, newTag);
@@ -310,8 +329,8 @@ export default function OutboundsTab({
           parent,
           subscriptionOutboundRefs,
         );
-      }
-    });
+      });
+    }
     setModalOpen(false);
   }
 
@@ -648,6 +667,9 @@ export default function OutboundsTab({
               >
                 {!isMobile && t('pages.xray.Outbounds')}
               </Button>
+              <Button icon={<ImportOutlined aria-hidden />} onClick={() => setSocksBatchOpen(true)}>
+                {t('pages.xray.socksBatch.title')}
+              </Button>
               <Button icon={<CloudOutlined aria-hidden />} onClick={openSubManager}>
                 {t('pages.xray.outboundSub.manage')}
               </Button>
@@ -853,6 +875,17 @@ export default function OutboundsTab({
         />
       </Space>
 
+      {socksBatchOpen && (
+        <SocksBatchModal
+          choices={choices}
+          existingTags={batchTags}
+          onCancel={() => setSocksBatchOpen(false)}
+          onAdd={(nodes, parent) => {
+            addManualOutbounds(nodes, parent);
+            setSocksBatchOpen(false);
+          }}
+        />
+      )}
       {poolsOpen && <OutboundPoolsModal onClose={() => setPoolsOpen(false)} />}
       <Modal
         title={t('pages.xray.outboundSub.title')}

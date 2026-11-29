@@ -2,19 +2,26 @@ import { useState } from 'react';
 import {
   Alert,
   Button,
+  Empty,
   Form,
   Input,
   InputNumber,
   Modal,
+  Pagination,
   Popconfirm,
   Select,
   Space,
   Spin,
   Switch,
-  Table,
   Tabs,
 } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  DownOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
@@ -29,8 +36,8 @@ import {
   type PoolPolicy,
   type PoolState,
 } from '@/schemas/outboundPool';
-import { countryName } from './outbounds-tab-helpers';
-import PoolHealthTable from './PoolHealthTable';
+import { countryFlag, countryName } from './outbounds-tab-helpers';
+import PoolHealthCards from './PoolHealthCards';
 
 function PoolEditor({
   pool,
@@ -52,6 +59,8 @@ function PoolEditor({
   return (
     <Modal
       open
+      centered
+      className="outbound-scroll-modal"
       title={pool ? t('pages.xray.outboundPools.edit') : t('pages.xray.outboundPools.create')}
       onOk={handleSubmit((values) => onSave(PoolFormSchema.parse(values)))}
       onCancel={onCancel}
@@ -156,8 +165,123 @@ function PolicyForm({
   );
 }
 
-export default function OutboundPoolsModal({ onClose }: { onClose: () => void }) {
+function PoolGroups({
+  state,
+  onCreate,
+  onEdit,
+  onDelete,
+}: {
+  state: PoolState;
+  onCreate: () => void;
+  onEdit: (pool: OutboundPool) => void;
+  onDelete: (id: number) => Promise<unknown>;
+}) {
   const { t, i18n } = useTranslation();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  const current = Math.min(page, Math.max(1, Math.ceil(state.pools.length / pageSize)));
+  const start = (current - 1) * pageSize;
+  function toggle(id: number) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  return (
+    <div className="outbound-pool-groups">
+      <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={onCreate}>
+        {t('pages.xray.outboundPools.create')}
+      </Button>
+      {state.pools.length ? (
+        <ul className="pool-group-list" aria-label={t('menu.groups')}>
+          {state.pools.slice(start, start + pageSize).map((pool) => {
+            const isOpen = expanded.has(pool.id);
+            const name = countryName(pool.region ?? undefined, i18n.language) || pool.name;
+            const panelId = 'outbound-pool-members-' + pool.id;
+            return (
+              <li key={pool.id} className="pool-group-card">
+                <div className="pool-group-head">
+                  <button
+                    type="button"
+                    className="pool-group-toggle"
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? panelId : undefined}
+                    onClick={() => toggle(pool.id)}
+                  >
+                    <DownOutlined aria-hidden className="pool-group-chevron" />
+                    <span className="pool-group-identity">
+                      <strong dir="auto">
+                        {pool.region && <span aria-hidden>{countryFlag(pool.region)} </span>}
+                        {name}
+                      </strong>
+                      <code dir="ltr">{pool.tag}</code>
+                    </span>
+                    <span className="pool-group-count">
+                      {t('pages.xray.Outbounds')} {pool.members.length}
+                    </span>
+                  </button>
+                  {!pool.region && (
+                    <Space size={4} className="pool-group-actions">
+                      <Button
+                        size="small"
+                        icon={<EditOutlined aria-hidden />}
+                        aria-label={t('edit')}
+                        onClick={() => onEdit(pool)}
+                      />
+                      <Popconfirm
+                        title={t('removeItem', { item: pool.name })}
+                        okText={t('delete')}
+                        cancelText={t('cancel')}
+                        onConfirm={() => onDelete(pool.id)}
+                      >
+                        <Button
+                          size="small"
+                          icon={<DeleteOutlined aria-hidden />}
+                          danger
+                          aria-label={t('delete')}
+                        />
+                      </Popconfirm>
+                    </Space>
+                  )}
+                </div>
+                {isOpen && (
+                  <div id={panelId} className="pool-group-members">
+                    <PoolHealthCards
+                      state={state}
+                      tags={pool.members}
+                      weights={pool.weights ?? {}}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('noData')} />
+      )}
+      <Pagination
+        size="small"
+        align="end"
+        current={current}
+        pageSize={pageSize}
+        total={state.pools.length}
+        showLessItems
+        hideOnSinglePage
+        onChange={(next, size) => {
+          setPage(next);
+          setPageSize(size);
+        }}
+      />
+    </div>
+  );
+}
+
+export default function OutboundPoolsModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   const { query, mutation } = useOutboundPools();
   const [editor, setEditor] = useState<OutboundPool | null | undefined>(undefined);
   const state = query.data;
@@ -187,6 +311,8 @@ export default function OutboundPoolsModal({ onClose }: { onClose: () => void })
   return (
     <Modal
       open
+      centered
+      className="outbound-scroll-modal"
       title={t('pages.xray.outboundPools.title')}
       onCancel={onClose}
       footer={null}
@@ -198,101 +324,34 @@ export default function OutboundPoolsModal({ onClose }: { onClose: () => void })
       {query.isLoading && <Spin />}
       {state && (
         <Tabs
-          tabBarExtraContent={
-            <Button
-              icon={<ReloadOutlined aria-hidden />}
-              aria-label={t('refresh')}
-              loading={query.isFetching}
-              onClick={() => void query.refetch()}
-            />
-          }
+          renderTabBar={(props, TabBar) => (
+            <div className="outbound-pool-tabs-toolbar">
+              <TabBar {...props} />
+              <Button
+                icon={<ReloadOutlined aria-hidden />}
+                aria-label={t('refresh')}
+                loading={query.isFetching}
+                onClick={() => void query.refetch()}
+              />
+            </div>
+          )}
           items={[
             {
               key: 'groups',
               label: t('menu.groups'),
               children: (
-                <Space orientation="vertical" style={{ width: '100%' }}>
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined aria-hidden />}
-                    onClick={() => setEditor(null)}
-                  >
-                    {t('pages.xray.outboundPools.create')}
-                  </Button>
-                  <Table<OutboundPool>
-                    size="small"
-                    rowKey="id"
-                    dataSource={state.pools}
-                    pagination={{ hideOnSinglePage: true }}
-                    expandable={{
-                      expandedRowRender: (pool) => (
-                        <PoolHealthTable
-                          state={state}
-                          tags={pool.members}
-                          weights={pool.weights ?? {}}
-                        />
-                      ),
-                    }}
-                    columns={[
-                      {
-                        title: t('pages.groups.name'),
-                        key: 'name',
-                        render: (_, pool) => (
-                          <Space orientation="vertical" size={0}>
-                            <span>
-                              {pool.region ? countryName(pool.region, i18n.language) : pool.name}
-                            </span>
-                            <code>{pool.tag}</code>
-                          </Space>
-                        ),
-                      },
-                      {
-                        title: t('pages.xray.Outbounds'),
-                        key: 'members',
-                        render: (_, pool) => pool.members.length,
-                      },
-                      {
-                        title: t('pages.xray.outbound.country'),
-                        key: 'region',
-                        render: (_, pool) => pool.region || '—',
-                      },
-                      {
-                        title: t('pages.clients.actions'),
-                        key: 'actions',
-                        render: (_, pool) =>
-                          !pool.region && (
-                            <Space size="small">
-                              <Button
-                                icon={<EditOutlined aria-hidden />}
-                                aria-label={t('edit')}
-                                onClick={() => setEditor(pool)}
-                              />
-                              <Popconfirm
-                                title={t('removeItem', { item: pool.name })}
-                                okText={t('delete')}
-                                cancelText={t('cancel')}
-                                onConfirm={() =>
-                                  mutation.mutateAsync({ action: 'delete', id: pool.id })
-                                }
-                              >
-                                <Button
-                                  icon={<DeleteOutlined aria-hidden />}
-                                  danger
-                                  aria-label={t('delete')}
-                                />
-                              </Popconfirm>
-                            </Space>
-                          ),
-                      },
-                    ]}
-                  />
-                </Space>
+                <PoolGroups
+                  state={state}
+                  onCreate={() => setEditor(null)}
+                  onEdit={setEditor}
+                  onDelete={(id) => mutation.mutateAsync({ action: 'delete', id })}
+                />
               ),
             },
             {
               key: 'health',
               label: t('pages.xray.outboundPools.health'),
-              children: <PoolHealthTable state={state} tags={[...monitored]} />,
+              children: <PoolHealthCards state={state} tags={[...monitored]} />,
             },
             {
               key: 'policy',

@@ -544,3 +544,279 @@
 .outbound-section-empty {
   color: var(--ant-color-text-secondary);
 }
+
+.outbound-scroll-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
+
+.outbound-scroll-modal .ant-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.outbound-pool-tabs-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.outbound-pool-tabs-toolbar > .ant-tabs-nav {
+  min-width: 0;
+}
+
+.outbound-pool-tabs-toolbar > .ant-btn {
+  margin-block-start: 4px;
+}
+
+.outbound-scroll-modal
+  .outbound-pool-tabs-toolbar
+  .ant-tabs-tab.ant-tabs-tab-active
+  .ant-tabs-tab-btn {
+  color: var(--ant-color-text);
+}
+
+.outbound-pool-groups,
+.outbound-pool-health,
+.pool-group-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.outbound-pool-groups > .ant-btn {
+  justify-self: start;
+}
+
+.pool-group-list,
+.pool-health-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pool-group-card,
+.pool-health-card {
+  min-width: 0;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+  overflow-wrap: anywhere;
+}
+
+.pool-group-head,
+.pool-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pool-group-toggle {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pool-group-toggle:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.pool-group-toggle:focus-visible,
+.pool-health-details > summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.pool-group-chevron {
+  font-size: 11px;
+  color: var(--ant-color-text-secondary);
+}
+
+.pool-group-toggle[aria-expanded='false'] .pool-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.pool-group-toggle:dir(rtl)[aria-expanded='false'] .pool-group-chevron {
+  transform: rotate(90deg);
+}
+
+.pool-group-identity {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.4;
+}
+
+.pool-group-identity strong,
+.pool-health-head strong {
+  font-weight: 600;
+}
+
+.pool-group-identity code,
+.pool-group-count {
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
+.pool-group-count {
+  max-width: 35%;
+}
+
+.pool-group-actions {
+  margin-inline-end: 8px;
+}
+
+.pool-group-members {
+  padding: 8px;
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0 0 8px 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.pool-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 8px;
+}
+
+.pool-health-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.pool-health-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.pool-health-head strong {
+  flex: 1 1 6.5rem;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.pool-health-status {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ant-color-fill-tertiary);
+  color: var(--ant-color-text-secondary);
+}
+
+.pool-health-status[data-status='online'] {
+  background: var(--ant-color-success-bg);
+  color: var(--ant-color-success-text);
+}
+
+.pool-health-status[data-status='offline'] {
+  background: var(--ant-color-error-bg);
+  color: var(--ant-color-error-text);
+}
+
+.pool-health-card dl,
+.pool-health-card dd {
+  margin: 0;
+}
+
+.pool-health-card dt {
+  color: var(--ant-color-text-secondary);
+}
+
+.pool-health-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.pool-health-metrics > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pool-health-metrics dd {
+  font-weight: 500;
+}
+
+.pool-health-observations,
+.pool-health-observations dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.pool-health-observations {
+  gap: 4px;
+}
+
+.pool-health-card > .pool-health-observations {
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  padding-block-start: 6px;
+}
+
+.pool-health-observations > div {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pool-health-observations dt {
+  max-width: 7.5rem;
+}
+
+.pool-health-details {
+  margin-block-start: auto;
+  color: var(--ant-color-text-secondary);
+}
+
+.pool-health-details > summary {
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.pool-health-details[open] > summary {
+  margin-block-end: 4px;
+}
+
+.socks-batch-tags,
+.socks-batch-errors {
+  max-height: 7rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.socks-batch-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-block-start: 4px;
+}
+
+.socks-batch-tags li {
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ant-color-fill-tertiary);
+}

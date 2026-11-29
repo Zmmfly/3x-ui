@@ -2291,6 +2291,14 @@
         "balancerTag": "Značka vyvažovania",
         "balancerTagTooltip": "Smeruje prevádzku cez jedno z nastavených vyvažovaní záťaže"
       },
+      "socksBatch": {
+        "title": "Hromadne pridať SOCKS",
+        "links": "Odkazy SOCKS (jeden na riadok)",
+        "template": "Šablóna značky",
+        "invalidTemplate": "Zadajte šablónu značky s uvedenými premennými.",
+        "lineError": "Riadok {line} · {reason}",
+        "preview": "Náhľad značiek ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Túto značku už používa iný výstup",
         "socks5Link": "Odkaz SOCKS5 / SOCKS5H",

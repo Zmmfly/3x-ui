@@ -2170,6 +2170,14 @@
         "balancerTag": "Тег балансувальника",
         "balancerTagTooltip": "Спрямовує трафік через один з налаштованих балансувальників навантаження"
       },
+      "socksBatch": {
+        "title": "Додати SOCKS списком",
+        "links": "Посилання SOCKS (по одному в рядку)",
+        "template": "Шаблон тегів",
+        "invalidTemplate": "Введіть шаблон тегів, використовуючи змінні зі списку.",
+        "lineError": "Рядок {line} · {reason}",
+        "preview": "Попередній перегляд тегів ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Тег уже використовується іншим вихідним",
         "socks5Link": "Посилання SOCKS5 / SOCKS5H",

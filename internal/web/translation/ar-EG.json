@@ -2170,6 +2170,14 @@
         "balancerTag": "وسم الموازن",
         "balancerTagTooltip": "يوجه حركة المرور عبر أحد موازنات الحمل المهيأة"
       },
+      "socksBatch": {
+        "title": "إضافة دفعة SOCKS",
+        "links": "روابط SOCKS (رابط في كل سطر)",
+        "template": "قالب الوسم",
+        "invalidTemplate": "أدخل قالب وسم باستخدام المتغيرات المدرجة.",
+        "lineError": "السطر {line} · {reason}",
+        "preview": "معاينة الوسوم ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "الوسم مستخدم بالفعل من قبل صادر آخر",
         "socks5Link": "رابط SOCKS5 / SOCKS5H",

@@ -2170,6 +2170,14 @@
         "balancerTag": "Dengeleyici Etiketi",
         "balancerTagTooltip": "Trafiği yapılandırılmış yük dengeleyicilerden biri üzerinden yönlendirir"
       },
+      "socksBatch": {
+        "title": "Toplu SOCKS ekle",
+        "links": "SOCKS bağlantıları (her satıra bir tane)",
+        "template": "Etiket şablonu",
+        "invalidTemplate": "Listelenen değişkenleri kullanarak bir etiket şablonu girin.",
+        "lineError": "Satır {line} · {reason}",
+        "preview": "Etiket önizlemesi ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Etiket başka bir giden bağlantı tarafından kullanılıyor",
         "socks5Link": "SOCKS5 / SOCKS5H bağlantısı",

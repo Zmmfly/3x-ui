@@ -2291,6 +2291,14 @@
         "balancerTag": "Balancer tag",
         "balancerTagTooltip": "Routes traffic through one of the configured load balancers"
       },
+      "socksBatch": {
+        "title": "Batch add SOCKS",
+        "links": "SOCKS links (one per line)",
+        "template": "Tag template",
+        "invalidTemplate": "Enter a tag template using the listed variables.",
+        "lineError": "Line {line} · {reason}",
+        "preview": "Tag preview ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Tag already used by another outbound",
         "socks5Link": "SOCKS5 / SOCKS5H link",

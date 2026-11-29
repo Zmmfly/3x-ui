@@ -2170,6 +2170,14 @@
         "balancerTag": "均衡器標籤",
         "balancerTagTooltip": "透過其中一個已設定的負載均衡器路由流量"
       },
+      "socksBatch": {
+        "title": "批次新增 SOCKS",
+        "links": "SOCKS 連結（每行一個）",
+        "template": "標籤範本",
+        "invalidTemplate": "請填寫標籤範本，並使用下方列出的變數。",
+        "lineError": "第 {line} 行 · {reason}",
+        "preview": "標籤預覽（{count}）"
+      },
       "outboundForm": {
         "tagDuplicate": "該標籤已被其他出站使用",
         "socks5Link": "SOCKS5 / SOCKS5H 連結",

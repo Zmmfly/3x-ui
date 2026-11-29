@@ -2170,6 +2170,14 @@
         "balancerTag": "Etiqueta de balanceador",
         "balancerTagTooltip": "Enruta el tráfico a través de uno de los balanceadores configurados"
       },
+      "socksBatch": {
+        "title": "Añadir SOCKS en lote",
+        "links": "Enlaces SOCKS (uno por línea)",
+        "template": "Plantilla de etiquetas",
+        "invalidTemplate": "Introduce una plantilla de etiquetas usando las variables indicadas.",
+        "lineError": "Línea {line} · {reason}",
+        "preview": "Vista previa de etiquetas ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Etiqueta ya usada por otra salida",
         "socks5Link": "Enlace SOCKS5 / SOCKS5H",

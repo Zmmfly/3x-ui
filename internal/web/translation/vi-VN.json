@@ -2170,6 +2170,14 @@
         "balancerTag": "Tag balancer",
         "balancerTagTooltip": "Định tuyến lưu lượng qua một trong các bộ cân bằng tải đã cấu hình"
       },
+      "socksBatch": {
+        "title": "Thêm hàng loạt SOCKS",
+        "links": "Liên kết SOCKS (mỗi dòng một liên kết)",
+        "template": "Mẫu thẻ",
+        "invalidTemplate": "Nhập mẫu thẻ sử dụng các biến được liệt kê.",
+        "lineError": "Dòng {line} · {reason}",
+        "preview": "Xem trước thẻ ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Tag đã được dùng bởi outbound khác",
         "socks5Link": "Liên kết SOCKS5 / SOCKS5H",

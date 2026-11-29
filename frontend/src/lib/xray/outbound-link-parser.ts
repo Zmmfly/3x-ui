@@ -637,6 +637,10 @@ export function parseSocks5Link(link: string): {
   }
 }
 
+export function socks5LinkToOutbound(parsed: NonNullable<ReturnType<typeof parseSocks5Link>>) {
+  return { protocol: 'socks', ...parsed, settings: simpleAuthToWire(parsed.settings) };
+}
+
 export function parseVlessLink(link: string): Raw | null {
   const url = parseUrlLink(link, 'vless');
   if (!url) return null;
@@ -1030,7 +1034,7 @@ export async function parseOutboundLink(link: string): Promise<Raw | null> {
   const trimmed = link.trim();
   if (!trimmed) return null;
   const socks = parseSocks5Link(trimmed);
-  if (socks) return { protocol: 'socks', ...socks, settings: simpleAuthToWire(socks.settings) };
+  if (socks) return socks5LinkToOutbound(socks);
   const outbound =
     parseVmessLink(trimmed) ??
     parseVlessLink(trimmed) ??

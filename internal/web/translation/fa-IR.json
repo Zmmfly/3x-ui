@@ -2170,6 +2170,14 @@
         "balancerTag": "تگ بالانسر",
         "balancerTagTooltip": "ترافیک را از یکی از بالانسرهای پیکربندی‌شده عبور می‌دهد"
       },
+      "socksBatch": {
+        "title": "افزودن گروهی SOCKS",
+        "links": "پیوندهای SOCKS (هر پیوند در یک خط)",
+        "template": "الگوی برچسب",
+        "invalidTemplate": "یک الگوی برچسب با متغیرهای فهرست‌شده وارد کنید.",
+        "lineError": "خط {line} · {reason}",
+        "preview": "پیش‌نمایش برچسب‌ها ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "این تگ توسط خروجی دیگری استفاده شده است",
         "socks5Link": "پیوند SOCKS5 / SOCKS5H",

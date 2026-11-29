@@ -2170,6 +2170,14 @@
         "balancerTag": "Tag de balanceador",
         "balancerTagTooltip": "Encaminha tráfego por um dos balanceadores configurados"
       },
+      "socksBatch": {
+        "title": "Adicionar SOCKS em lote",
+        "links": "Links SOCKS (um por linha)",
+        "template": "Modelo de tag",
+        "invalidTemplate": "Insira um modelo de tag usando as variáveis indicadas.",
+        "lineError": "Linha {line} · {reason}",
+        "preview": "Prévia das tags ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Tag já usada por outra saída",
         "socks5Link": "Link SOCKS5 / SOCKS5H",

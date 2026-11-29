@@ -2170,6 +2170,14 @@
         "balancerTag": "Tag balancer",
         "balancerTagTooltip": "Mengarahkan trafik melalui salah satu balancer yang dikonfigurasi"
       },
+      "socksBatch": {
+        "title": "Tambah SOCKS sekaligus",
+        "links": "Tautan SOCKS (satu per baris)",
+        "template": "Templat tag",
+        "invalidTemplate": "Masukkan templat tag menggunakan variabel yang tercantum.",
+        "lineError": "Baris {line} · {reason}",
+        "preview": "Pratinjau tag ({count})"
+      },
       "outboundForm": {
         "tagDuplicate": "Tag sudah digunakan oleh outbound lain",
         "socks5Link": "Tautan SOCKS5 / SOCKS5H",
