@@ -2172,8 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Etiket başka bir giden bağlantı tarafından kullanılıyor",
-        "socks5Link": "SOCKS5 bağlantısı",
-        "socks5LinkInvalid": "Sunucu adresi ve 1 ile 65535 arasında bir bağlantı noktası içeren geçerli bir SOCKS5 bağlantısı girin.",
+        "socks5Link": "SOCKS5 / SOCKS5H bağlantısı",
+        "socks5LinkInvalid": "Sunucu adresi ve 1 ile 65535 arasında bir bağlantı noktası içeren geçerli bir SOCKS5 veya SOCKS5H bağlantısı girin.",
         "tagRequired": "Etiket zorunludur",
         "tagPlaceholder": "benzersiz-etiket",
         "localIpPlaceholder": "yerel IP",

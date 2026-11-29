@@ -2172,8 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "این تگ توسط خروجی دیگری استفاده شده است",
-        "socks5Link": "پیوند SOCKS5",
-        "socks5LinkInvalid": "یک پیوند معتبر SOCKS5 با میزبان و پورتی بین ۱ تا ۶۵۵۳۵ وارد کنید.",
+        "socks5Link": "پیوند SOCKS5 / SOCKS5H",
+        "socks5LinkInvalid": "یک پیوند معتبر SOCKS5 یا SOCKS5H با میزبان و پورتی بین ۱ تا ۶۵۵۳۵ وارد کنید.",
         "tagRequired": "تگ الزامی است",
         "tagPlaceholder": "تگ-منحصربه‌فرد",
         "localIpPlaceholder": "IP محلی",

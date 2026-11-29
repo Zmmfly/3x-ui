@@ -79,8 +79,8 @@ describe('OutboundFormModal', () => {
         />
       </ConfigProvider>,
     );
-    chooseSelectOption('protocol', 'socks');
-    const link = await screen.findByLabelText('SOCKS5 link');
+    chooseSelectOption('protocol', 'SOCKS5 / SOCKS5H');
+    const link = await screen.findByLabelText('SOCKS5 / SOCKS5H link');
     const tag = screen.getByLabelText('Tag') as HTMLInputElement;
     const create = screen.getByRole('button', { name: 'Create' });
     const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
@@ -101,13 +101,14 @@ describe('OutboundFormModal', () => {
     expect(onConfirm).not.toHaveBeenCalled();
 
     fireEvent.change(tag, { target: { value: 'my-office' } });
-    paste('socks5://invalid:99999');
-    expect(await screen.findByText(/Enter a valid SOCKS5 link/)).toBeTruthy();
+    chooseOptionByLabel('Target Strategy', 'ForceIPv4');
+    paste('socks5h://invalid:99999');
+    expect(await screen.findByText(/Enter a valid SOCKS5 or SOCKS5H link/)).toBeTruthy();
     expect(value('Address')).toBe('2001:db8::5');
     await submit();
     expect(onConfirm).not.toHaveBeenCalled();
 
-    paste('socks5://proxy.example:1081#another-name');
+    paste('socks5h://proxy.example:1081#another-name');
     expect(tag.value).toBe('my-office');
     expect(value('Username')).toBe('');
     expect(value('Password')).toBe('');
@@ -119,6 +120,7 @@ describe('OutboundFormModal', () => {
       expect.objectContaining({
         tag: 'my-office',
         protocol: 'socks',
+        targetStrategy: 'AsIs',
         settings: { servers: [{ address: 'edited.example', port: 1081, users: [] }] },
       }),
       'out:parent',
@@ -126,45 +128,60 @@ describe('OutboundFormModal', () => {
     expect(onConfirm.mock.calls[0][0]).not.toHaveProperty('socks5Link');
   });
 
-  it('imports a SOCKS5 link from the JSON tab while retaining the edited outbound name and upstream', async () => {
-    const onConfirm = vi.fn();
-    renderWithProviders(
-      <OutboundFormModal
-        open
-        outbound={{ protocol: 'socks', tag: 'office', sendThrough: '127.0.0.1', settings: {} }}
-        initialUpstream="out:parent"
-        existingTags={['office', 'parent']}
-        onClose={() => {}}
-        onConfirm={onConfirm}
-      />,
-    );
-    fireEvent.change(await screen.findByLabelText('SOCKS5 link'), { target: { value: 'invalid' } });
-    await screen.findByText(/Enter a valid SOCKS5 link/);
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
-    fireEvent.change(screen.getByPlaceholderText(/vmess:\/\//), {
-      target: { value: 'socks5://user:pass@proxy.example:1080#unused' },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    });
-    expect((screen.getByLabelText('SOCKS5 link') as HTMLInputElement).value).toBe('');
-    expect(onConfirm).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    });
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tag: 'office',
-        sendThrough: '127.0.0.1',
-        settings: {
-          servers: [
-            { address: 'proxy.example', port: 1080, users: [{ user: 'user', pass: 'pass' }] },
-          ],
-        },
-      }),
-      'out:parent',
-    );
-  });
+  it.each([
+    ['socks5', 'ForceIPv4'],
+    ['socks5h', 'AsIs'],
+  ])(
+    'imports %s from the JSON tab with target strategy %s and keeps the name and upstream',
+    async (scheme, targetStrategy) => {
+      const onConfirm = vi.fn();
+      renderWithProviders(
+        <OutboundFormModal
+          open
+          outbound={{
+            protocol: 'socks',
+            tag: 'office',
+            sendThrough: '127.0.0.1',
+            targetStrategy: 'ForceIPv4',
+            settings: {},
+          }}
+          initialUpstream="out:parent"
+          existingTags={['office', 'parent']}
+          onClose={() => {}}
+          onConfirm={onConfirm}
+        />,
+      );
+      fireEvent.change(await screen.findByLabelText('SOCKS5 / SOCKS5H link'), {
+        target: { value: 'invalid' },
+      });
+      await screen.findByText(/Enter a valid SOCKS5 or SOCKS5H link/);
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      fireEvent.change(screen.getByPlaceholderText(/vmess:\/\//), {
+        target: { value: `${scheme}://user:pass@proxy.example:1080#unused` },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+      });
+      expect((screen.getByLabelText('SOCKS5 / SOCKS5H link') as HTMLInputElement).value).toBe('');
+      expect(onConfirm).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+      });
+      expect(onConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tag: 'office',
+          targetStrategy,
+          sendThrough: '127.0.0.1',
+          settings: {
+            servers: [
+              { address: 'proxy.example', port: 1080, users: [{ user: 'user', pass: 'pass' }] },
+            ],
+          },
+        }),
+        'out:parent',
+      );
+    },
+  );
 
   it('field structure differs per protocol (not a vacuous snapshot loop)', async () => {
     renderModal(null);

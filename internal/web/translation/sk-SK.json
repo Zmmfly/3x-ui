@@ -2293,8 +2293,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Túto značku už používa iný výstup",
-        "socks5Link": "Odkaz SOCKS5",
-        "socks5LinkInvalid": "Zadajte platný odkaz SOCKS5 s adresou servera a portom od 1 do 65535.",
+        "socks5Link": "Odkaz SOCKS5 / SOCKS5H",
+        "socks5LinkInvalid": "Zadajte platný odkaz SOCKS5 alebo SOCKS5H s adresou servera a portom od 1 do 65535.",
         "tagRequired": "Zadajte značku",
         "tagPlaceholder": "jedinecna-znacka",
         "localIpPlaceholder": "miestna IP",

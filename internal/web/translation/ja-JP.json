@@ -2172,8 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "このタグは他のアウトバウンドで使用されています",
-        "socks5Link": "SOCKS5 リンク",
-        "socks5LinkInvalid": "ホストと 1～65535 のポート番号を含む有効な SOCKS5 リンクを入力してください。",
+        "socks5Link": "SOCKS5 / SOCKS5H リンク",
+        "socks5LinkInvalid": "ホストと 1～65535 のポート番号を含む有効な SOCKS5 または SOCKS5H リンクを入力してください。",
         "tagRequired": "タグは必須です",
         "tagPlaceholder": "一意のタグ",
         "localIpPlaceholder": "ローカル IP",

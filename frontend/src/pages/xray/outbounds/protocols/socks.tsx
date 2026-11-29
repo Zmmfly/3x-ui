@@ -4,27 +4,29 @@ import { Form, Input } from 'antd';
 import { useController, useFormContext } from 'react-hook-form';
 
 import { FormField } from '@/components/form/rhf';
-import { parseSocks5Endpoint } from '@/lib/xray/outbound-link-parser';
-import type { SocksOutboundFormSettings } from '@/schemas/forms/outbound-form';
+import { parseSocks5Link } from '@/lib/xray/outbound-link-parser';
+import type { OutboundFormValues } from '@/schemas/forms/outbound-form';
 
 export function SocksLinkField() {
   const { t } = useTranslation();
   const id = useId();
-  const { control, setValue } = useFormContext<{
-    socks5Link: string;
-    settings: SocksOutboundFormSettings;
-  }>();
+  const { control, setValue } = useFormContext<
+    Extract<OutboundFormValues, { protocol: 'socks' }> & { socks5Link: string }
+  >();
   const { field, fieldState } = useController({
     control,
     name: 'socks5Link',
     defaultValue: '',
     shouldUnregister: true,
-    rules: { validate: (value) => !value?.trim() || parseSocks5Endpoint(value) !== null },
+    rules: { validate: (value) => !value?.trim() || parseSocks5Link(value) !== null },
   });
   function onChange(link: string) {
     setValue('socks5Link', link, { shouldValidate: true });
-    const endpoint = parseSocks5Endpoint(link);
-    if (endpoint) setValue('settings', endpoint, { shouldDirty: true, shouldValidate: true });
+    const parsed = parseSocks5Link(link);
+    if (!parsed) return;
+    setValue('settings', parsed.settings, { shouldDirty: true, shouldValidate: true });
+    if (parsed.targetStrategy)
+      setValue('targetStrategy', parsed.targetStrategy, { shouldDirty: true });
   }
   return (
     <Form.Item
@@ -41,7 +43,7 @@ export function SocksLinkField() {
         {...field}
         id={id}
         value={field.value ?? ''}
-        placeholder="socks5://user:pass@host:1080"
+        placeholder="socks5h://user:pass@host:1080"
         autoComplete="off"
         spellCheck={false}
         aria-invalid={fieldState.invalid}

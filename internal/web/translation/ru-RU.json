@@ -2172,8 +2172,8 @@
       },
       "outboundForm": {
         "tagDuplicate": "Тег уже используется другим исходящим",
-        "socks5Link": "Ссылка SOCKS5",
-        "socks5LinkInvalid": "Введите корректную ссылку SOCKS5 с адресом сервера и портом от 1 до 65535.",
+        "socks5Link": "Ссылка SOCKS5 / SOCKS5H",
+        "socks5LinkInvalid": "Введите корректную ссылку SOCKS5 или SOCKS5H с адресом сервера и портом от 1 до 65535.",
         "tagRequired": "Тег обязателен",
         "tagPlaceholder": "уникальный-тег",
         "localIpPlaceholder": "локальный IP",

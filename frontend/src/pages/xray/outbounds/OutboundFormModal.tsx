@@ -139,8 +139,7 @@ export default function OutboundFormModal({
   const flow = tlsFlowAllowed ? storedFlow : '';
 
   /*
-   * Parse a share link (vmess:// / vless:// / trojan:// / ss:// /
-   * hysteria2:// / wireguard:// / vpn:// / socks5://) and replace form state with the result.
+   * Parse a share link and replace form state with the result.
    * The current tag is preserved when the parsed link doesn't carry one.
    */
   async function importLink() {
@@ -156,8 +155,15 @@ export default function OutboundFormModal({
     let next = rawOutboundToFormValues(parsed, subscriptionRefs);
     if (next.protocol === 'socks') {
       const current = methods.getValues();
-      if (current.protocol === 'socks') next = { ...current, settings: next.settings };
-      else next.upstreamRef = current.upstreamRef;
+      if (current.protocol === 'socks') {
+        next = {
+          ...current,
+          settings: next.settings,
+          targetStrategy: next.targetStrategy || current.targetStrategy,
+        };
+      } else {
+        next.upstreamRef = current.upstreamRef;
+      }
     }
     methods.reset({ ...next, socks5Link: '' });
     setJsonText(JSON.stringify(formValuesToWirePayload(next, subscriptionRefs), null, 2));
@@ -688,7 +694,7 @@ export default function OutboundFormModal({
                       <Input.Search
                         aria-label={t('pages.clients.link')}
                         value={linkInput}
-                        placeholder="vmess:// vless:// trojan:// ss:// socks5:// hysteria2:// wireguard://"
+                        placeholder="vmess:// vless:// trojan:// ss:// socks5:// socks5h:// hysteria2:// wireguard://"
                         enterButton="Import"
                         onChange={(e) => setLinkInput(e.target.value)}
                         onSearch={importLink}

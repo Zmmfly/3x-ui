@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   parseOutboundLink,
-  parseSocks5Endpoint,
+  parseSocks5Link,
   parseShadowsocksLink,
   parseTrojanLink,
   parseVlessLink,
@@ -1057,42 +1057,56 @@ describe('parseWireguardLink', () => {
   });
 });
 
-describe('parseSocks5Endpoint', () => {
-  it('reads IPv6 and decodes credentials once, leaving the name to the user', async () => {
-    const link = '  SOCKS5://user%40example:p%3A%2525%2B+@[2001:db8::1]:65535#unused  ';
-    expect(parseSocks5Endpoint(link)).toEqual({
-      address: '2001:db8::1',
-      port: 65535,
-      user: 'user@example',
-      pass: 'p:%25++',
-    });
-    expect(await parseOutboundLink(link)).toEqual({
-      protocol: 'socks',
-      settings: {
-        servers: [
-          {
-            address: '2001:db8::1',
-            port: 65535,
-            users: [{ user: 'user@example', pass: 'p:%25++' }],
-          },
-        ],
-      },
-    });
-  });
+describe('parseSocks5Link', () => {
+  it.each([
+    ['SOCKS5', {}],
+    ['SOCKS5H', { targetStrategy: 'AsIs' }],
+  ] as const)(
+    'reads IPv6 and encoded credentials from %s, leaving the name to the user',
+    async (scheme, strategy) => {
+      const link = `  ${scheme}://user%40example:p%3A%2525%2B+@[2001:db8::1]:65535#unused  `;
+      expect(parseSocks5Link(link)).toEqual({
+        ...strategy,
+        settings: {
+          address: '2001:db8::1',
+          port: 65535,
+          user: 'user@example',
+          pass: 'p:%25++',
+        },
+      });
+      expect(await parseOutboundLink(link)).toEqual({
+        protocol: 'socks',
+        ...strategy,
+        settings: {
+          servers: [
+            {
+              address: '2001:db8::1',
+              port: 65535,
+              users: [{ user: 'user@example', pass: 'p:%25++' }],
+            },
+          ],
+        },
+      });
+    },
+  );
 
-  it('supports anonymous servers and international hostnames', async () => {
-    const link = 'socks5://例子.测试:1/';
-    expect(parseSocks5Endpoint(link)).toEqual({
-      address: 'xn--fsqu00a.xn--0zwm56d',
-      port: 1,
-      user: '',
-      pass: '',
-    });
-    expect(await parseOutboundLink(link)).toEqual({
-      protocol: 'socks',
-      settings: { servers: [{ address: 'xn--fsqu00a.xn--0zwm56d', port: 1, users: [] }] },
-    });
-  });
+  it.each(['socks5', 'socks5h'])(
+    'supports anonymous %s servers and international hostnames',
+    async (scheme) => {
+      const link = `${scheme}://例子.测试:1/`;
+      expect(parseSocks5Link(link)?.settings).toEqual({
+        address: 'xn--fsqu00a.xn--0zwm56d',
+        port: 1,
+        user: '',
+        pass: '',
+      });
+      expect(await parseOutboundLink(link)).toEqual({
+        protocol: 'socks',
+        ...(scheme === 'socks5h' ? { targetStrategy: 'AsIs' } : {}),
+        settings: { servers: [{ address: 'xn--fsqu00a.xn--0zwm56d', port: 1, users: [] }] },
+      });
+    },
+  );
 
   it.each([
     'http://user:pass@host:1080',
@@ -1106,8 +1120,11 @@ describe('parseSocks5Endpoint', () => {
     'socks5://:pass@host:1080',
     'socks5://user:%GG@host:1080',
     'socks5://one:1080\nsocks5://two:1080',
+    'socks5h://host:65536',
+    'socks5h://user:%GG@host:1080',
+    'socks5hh://host:1080',
   ])('rejects an invalid SOCKS5 endpoint %j', (link) => {
-    expect(parseSocks5Endpoint(link)).toBeNull();
+    expect(parseSocks5Link(link)).toBeNull();
   });
 });
 
