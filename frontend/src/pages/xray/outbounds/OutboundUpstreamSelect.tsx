@@ -56,6 +56,7 @@ export function upstreamChoices(
 
 export default function OutboundUpstreamSelect({
   tag,
+  label = tag,
   current,
   choices,
   onChange,
@@ -63,6 +64,7 @@ export default function OutboundUpstreamSelect({
   previousTag,
 }: {
   tag: string;
+  label?: string;
   id?: string;
   previousTag?: string;
   current?: string;
@@ -105,7 +107,7 @@ export default function OutboundUpstreamSelect({
   return (
     <Select<string, UpstreamOption>
       id={id}
-      aria-label={`${t('pages.inbounds.form.dialerProxy')} · ${tag}`}
+      aria-label={`${t('pages.inbounds.form.dialerProxy')} · ${label}`}
       allowClear={!!current}
       showSearch={{
         optionFilterProp: 'label',

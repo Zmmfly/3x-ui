@@ -34,6 +34,7 @@ import {
   ArrowDownOutlined,
   CheckCircleOutlined,
   WarningOutlined,
+  InfoCircleOutlined,
   ExportOutlined,
   ImportOutlined,
 } from '@ant-design/icons';
@@ -61,6 +62,8 @@ import './OutboundsTab.css';
 
 import type { OutboundRow } from './outbounds-tab-types';
 import {
+  countryFlag,
+  countryName,
   effectiveTestMode,
   measuredDelay,
   nativeProxy,
@@ -808,20 +811,54 @@ export default function OutboundsTab({
           json
         />
 
-        {outboundPools?.map((pool) => (
-          <Form.Item
-            key={pool.tag}
-            label={`${pool.name} · ${t('pages.inbounds.form.dialerProxy')}`}
-            tooltip={t('pages.xray.outboundForm.poolUpstreamHint')}
-          >
-            <OutboundUpstreamSelect
-              tag={pool.tag}
-              current={templateSettings?.xuiOutboundChains?.[outboundRef(pool.tag)]}
-              choices={choices}
-              onChange={(parent) => mutate((tt) => setUpstream(tt, outboundRef(pool.tag), parent))}
-            />
-          </Form.Item>
-        ))}
+        {!!outboundPools?.length && (
+          <section aria-labelledby={`${uid}-pool-upstreams`}>
+            <div className="outbound-pool-heading">
+              <h3 id={`${uid}-pool-upstreams`}>
+                {t('pages.xray.outboundPools.title')} · {t('pages.inbounds.form.dialerProxy')}
+              </h3>
+              <Tooltip
+                title={t('pages.xray.outboundForm.poolUpstreamHint')}
+                trigger={['hover', 'focus', 'click']}
+              >
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label={t('pages.xray.outboundForm.poolUpstreamHint')}
+                  icon={<InfoCircleOutlined aria-hidden />}
+                />
+              </Tooltip>
+            </div>
+            <ul className="outbound-pool-grid">
+              {outboundPools.map((pool, index) => {
+                const name =
+                  pool.region && pool.name === pool.region
+                    ? countryName(pool.region, i18n.language) || pool.name
+                    : pool.name || pool.tag;
+                const id = `${uid}-pool-upstream-${index}`;
+                return (
+                  <li key={pool.tag} className="outbound-pool-card">
+                    <label className="outbound-pool-name" htmlFor={id}>
+                      {pool.region && <span aria-hidden>{countryFlag(pool.region)}</span>}
+                      <span className="outbound-pool-name-text">{name}</span>
+                      {pool.region && pool.region !== name && <small>{pool.region}</small>}
+                    </label>
+                    <OutboundUpstreamSelect
+                      id={id}
+                      tag={pool.tag}
+                      label={name}
+                      current={templateSettings?.xuiOutboundChains?.[outboundRef(pool.tag)]}
+                      choices={choices}
+                      onChange={(parent) =>
+                        mutate((tt) => setUpstream(tt, outboundRef(pool.tag), parent))
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         <SubscriptionOutbounds
           modeForRow={modeForRow}
           subscriptionOutbounds={subscriptionOutbounds ?? []}
